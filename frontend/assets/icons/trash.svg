@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="tr-body" x1="16" y1="20" x2="48" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f2f3f5"/>
+      <stop offset="100%" stop-color="#c4c7ce"/>
+    </linearGradient>
+    <linearGradient id="tr-lid" x1="14" y1="10" x2="50" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6b6d74"/>
+      <stop offset="100%" stop-color="#3c3d42"/>
+    </linearGradient>
+  </defs>
+  <rect x="24" y="8" width="16" height="6" rx="2.5" stroke="#525358" stroke-width="2.5" fill="none"/>
+  <path d="M16 18h32l-2.6 34.2c-.2 2.7-2.4 4.8-5.1 4.8H23.7c-2.7 0-4.9-2.1-5.1-4.8L16 18z" fill="url(#tr-body)"/>
+  <rect x="13" y="13" width="38" height="7" rx="3" fill="url(#tr-lid)"/>
+  <g stroke="#2e9d48" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M29 31l3-4 3 4"/>
+    <path d="M37 36l2 5-5 1"/>
+    <path d="M27 42l-5-1 2-5"/>
+    <path d="M25.5 34.5L29 29"/>
+    <path d="M35 29l3.5 5.5"/>
+    <path d="M36 42H28"/>
+  </g>
+</svg>

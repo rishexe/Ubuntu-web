@@ -1,0 +1,648 @@
+/* ==========================================================================
+   Ubuntu Web Desktop — Milestone 1 Stylesheet
+   Matches Ubuntu 24.04 (Noble Numbat) desktop layout & Light/Dark theme
+   ========================================================================== */
+
+:root {
+  --top-bar-height: 28px;
+  --dock-width: 64px;
+
+  --surface-top-bar: #0c0c0d;
+  --surface-dock: rgba(24, 24, 26, 0.84);
+  --surface-hover: rgba(255, 255, 255, 0.12);
+  --surface-active: rgba(255, 255, 255, 0.2);
+  --surface-pill: rgba(255, 255, 255, 0.1);
+
+  --text-primary: #f5f5f5;
+  --text-muted: rgba(255, 255, 255, 0.52);
+
+  --accent-orange: #e95420;
+  --accent-orange-hover: #d34615;
+  --divider-subtle: rgba(255, 255, 255, 0.16);
+
+  /* Theme tokens — Light Style default */
+  --wallpaper-image: url("assets/images/wallpaper-light.jpg");
+  --wallpaper-fallback: radial-gradient(circle at 88% 92%, #a83c2b 0%, #5e2750 52%, #2c001e 100%);
+  --qs-bg: #fafafa;
+  --qs-text: #1f1f1f;
+  --qs-text-muted: #5c5c60;
+  --qs-chip-bg: #e7e7ea;
+  --qs-chip-hover: #dcdce0;
+  --qs-slider-track: #d4d4d8;
+  --qs-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
+
+  --radius-pill: 999px;
+  --radius-item: 10px;
+  --radius-icon: 8px;
+
+  --font-ui: "Ubuntu", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+/* Dark Style overrides */
+:root[data-theme="dark"] {
+  --wallpaper-image: url("assets/images/wallpaper-dark.jpg");
+  --wallpaper-fallback: radial-gradient(circle at 85% 90%, #2c2c2e 0%, #1a1a1c 60%, #111112 100%);
+  --qs-bg: #2c2c2e;
+  --qs-text: #f3f3f5;
+  --qs-text-muted: rgba(243, 243, 245, 0.68);
+  --qs-chip-bg: #404044;
+  --qs-chip-hover: #4c4c51;
+  --qs-slider-track: #525256;
+  --qs-shadow: 0 14px 36px rgba(0, 0, 0, 0.56);
+}
+
+/* Reset */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+  background-color: #1c1c1e;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+img {
+  display: block;
+  pointer-events: none;
+}
+
+/* Root Desktop Container */
+#desktop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  background-color: #1c1c1e;
+  background-image: var(--wallpaper-image), var(--wallpaper-fallback);
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  transition: background-image 220ms ease;
+}
+
+/* --------------------------------------------------------------------------
+   Top Bar
+   -------------------------------------------------------------------------- */
+#top-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: var(--top-bar-height);
+  padding: 0 8px;
+  background-color: var(--surface-top-bar);
+  font-size: 13px;
+  font-weight: 500;
+  z-index: 1000;
+}
+
+.top-bar-left {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.top-bar-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.top-bar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.panel-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 10px;
+  border-radius: var(--radius-pill);
+  transition: background-color 140ms ease;
+}
+
+.panel-btn:hover {
+  background-color: var(--surface-hover);
+}
+
+.panel-btn:focus-visible {
+  outline: 2px solid var(--accent-orange);
+  outline-offset: 1px;
+}
+
+.workspace-pill {
+  gap: 6px;
+  padding: 0 8px;
+}
+
+.workspace-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--text-muted);
+  transition: width 160ms ease, background-color 160ms ease;
+}
+
+.workspace-dot.active {
+  width: 18px;
+  background-color: var(--text-primary);
+}
+
+#top-bar-clock {
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.system-pill {
+  gap: 10px;
+  padding: 0 12px;
+  background-color: var(--surface-pill);
+}
+
+.system-pill:hover,
+.system-pill[aria-expanded="true"] {
+  background-color: var(--surface-active);
+}
+
+.status-icon {
+  width: 14px;
+  height: 14px;
+  fill: currentColor;
+}
+
+/* --------------------------------------------------------------------------
+   Quick Settings Popup (GNOME / Ubuntu 24.04 style)
+   -------------------------------------------------------------------------- */
+.quick-settings {
+  position: absolute;
+  top: calc(var(--top-bar-height) + 8px);
+  right: 12px;
+  width: 344px;
+  padding: 16px;
+  border-radius: 20px;
+  background-color: var(--qs-bg);
+  color: var(--qs-text);
+  box-shadow: var(--qs-shadow);
+  z-index: 1200;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.quick-settings[hidden] {
+  display: none;
+}
+
+.qs-icon {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+  flex-shrink: 0;
+}
+
+.qs-chevron {
+  width: 14px;
+  height: 14px;
+  opacity: 0.75;
+  flex-shrink: 0;
+}
+
+.qs-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.qs-battery-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  background-color: var(--qs-chip-bg);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.qs-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qs-circle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background-color: var(--qs-chip-bg);
+  color: var(--qs-text);
+  cursor: default;
+}
+
+.qs-volume-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 2px;
+  margin-bottom: 14px;
+}
+
+.qs-slider {
+  flex: 1;
+  appearance: none;
+  -webkit-appearance: none;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(
+    to right,
+    var(--accent-orange) 0%,
+    var(--accent-orange) 42%,
+    var(--qs-slider-track) 42%,
+    var(--qs-slider-track) 100%
+  );
+  cursor: default;
+}
+
+.qs-slider::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.qs-slider::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.16);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+.qs-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.qs-tile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  background-color: var(--qs-chip-bg);
+  color: var(--qs-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.qs-tile[data-decorative="true"] {
+  cursor: default;
+}
+
+.qs-tile-split {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+}
+
+.qs-tile-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  height: 100%;
+  padding: 0 10px 0 14px;
+  cursor: default;
+}
+
+.qs-tile-arrow {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 100%;
+  border-left: 1px solid rgba(255, 255, 255, 0.24);
+  cursor: default;
+}
+
+.qs-tile-active {
+  background-color: var(--accent-orange);
+  color: #ffffff;
+}
+
+.qs-tile-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+}
+
+.qs-tile-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.qs-tile-subtitle {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--qs-text-muted);
+}
+
+#dark-style-btn:hover {
+  background-color: var(--qs-chip-hover);
+}
+
+#dark-style-btn[aria-pressed="true"] {
+  background-color: var(--accent-orange);
+  color: #ffffff;
+}
+
+#dark-style-btn[aria-pressed="true"]:hover {
+  background-color: var(--accent-orange-hover);
+}
+
+#dark-style-btn:focus-visible {
+  outline: 2px solid var(--accent-orange);
+  outline-offset: 2px;
+}
+
+/* --------------------------------------------------------------------------
+   Desktop Body (Dock + Workspace)
+   -------------------------------------------------------------------------- */
+#desktop-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
+
+/* Left Application Dock */
+#dock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: var(--dock-width);
+  padding: 8px 6px 10px;
+  background-color: var(--surface-dock);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  z-index: 900;
+}
+
+.dock-apps {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.dock-apps::-webkit-scrollbar {
+  display: none;
+}
+
+.dock-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-item);
+  transition: background-color 140ms ease, transform 120ms ease;
+}
+
+.dock-item img {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  transition: transform 120ms ease;
+}
+
+.dock-item:hover {
+  background-color: var(--surface-hover);
+}
+
+.dock-item:hover img {
+  transform: scale(1.06);
+}
+
+.dock-item:active {
+  background-color: var(--surface-active);
+}
+
+.dock-item:focus-visible {
+  outline: 2px solid var(--accent-orange);
+  outline-offset: 1px;
+}
+
+.dock-separator {
+  width: 34px;
+  height: 1px;
+  border: none;
+  margin: 4px 0;
+  background-color: var(--divider-subtle);
+}
+
+.dock-show-apps {
+  margin-top: 8px;
+  flex-shrink: 0;
+}
+
+.dock-show-apps img {
+  width: 32px;
+  height: 32px;
+}
+
+/* --------------------------------------------------------------------------
+   Workspace & Desktop Icons
+   -------------------------------------------------------------------------- */
+#workspace {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+}
+
+#desktop-icons {
+  position: absolute;
+  inset: 0;
+  padding: 20px 24px 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: flex-end;
+  gap: 14px;
+  pointer-events: none;
+}
+
+.desktop-icon {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 84px;
+  padding: 8px 6px;
+  border-radius: var(--radius-icon);
+  border: 1px solid transparent;
+  transition: background-color 130ms ease, border-color 130ms ease;
+}
+
+.desktop-icon img {
+  width: 56px;
+  height: 56px;
+  object-fit: contain;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.42));
+}
+
+.desktop-icon span {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--text-primary);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.desktop-icon:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.desktop-icon.selected {
+  background-color: rgba(233, 84, 32, 0.28);
+  border-color: rgba(233, 84, 32, 0.72);
+}
+
+.desktop-icon:focus-visible {
+  outline: 2px solid var(--accent-orange);
+  outline-offset: 2px;
+}
+
+/* Future mount layer for Milestone 2 windows */
+#window-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* --------------------------------------------------------------------------
+   Responsive Layout (M1.6)
+   -------------------------------------------------------------------------- */
+@media (max-width: 720px) {
+  #desktop-body {
+    flex-direction: column-reverse;
+  }
+
+  #dock {
+    flex-direction: row;
+    width: 100%;
+    height: 60px;
+    padding: 6px 8px;
+    border-right: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .dock-apps {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    gap: 4px;
+  }
+
+  .dock-item {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+  }
+
+  .dock-item img {
+    width: 34px;
+    height: 34px;
+  }
+
+  .dock-separator {
+    width: 1px;
+    height: 28px;
+    margin: 0 4px;
+    flex-shrink: 0;
+  }
+
+  .dock-show-apps {
+    margin-top: 0;
+    margin-left: 6px;
+  }
+
+  .dock-show-apps img {
+    width: 28px;
+    height: 28px;
+  }
+
+  #desktop-icons {
+    padding: 16px;
+  }
+
+  .desktop-icon {
+    width: 74px;
+  }
+
+  .desktop-icon img {
+    width: 48px;
+    height: 48px;
+  }
+
+  .quick-settings {
+    width: calc(100vw - 24px);
+    max-width: 344px;
+  }
+}
+
+@media (max-width: 420px) {
+  #top-bar {
+    font-size: 12px;
+  }
+
+  .system-pill {
+    gap: 8px;
+    padding: 0 8px;
+  }
+}
