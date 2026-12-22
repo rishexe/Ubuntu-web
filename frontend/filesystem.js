@@ -159,6 +159,45 @@
       dir(`${HOME_PATH}/Downloads`),
       dir(`${HOME_PATH}/Pictures`),
       dir("/tmp"),
+      dir("/proc"),
+      dir("/proc/1"),
+      dir("/proc/1024"),
+      file(
+        "/proc/version",
+        "Linux version 6.8.0-45-generic (buildd@ubuntu-web) (gcc (Ubuntu 14.2.0) 14.2.0) #45-Ubuntu SMP\n",
+        0o444
+      ),
+      file(
+        "/proc/cpuinfo",
+        "processor\t: 0\nvendor_id\t: UbuntuWeb\nmodel name\t: Virtual Browser CPU @ 3.20GHz\ncpu cores\t: 4\n",
+        0o444
+      ),
+      file(
+        "/proc/meminfo",
+        "MemTotal:        8192000 kB\nMemFree:         5120000 kB\nMemAvailable:    6240000 kB\nSwapTotal:       2048000 kB\nSwapFree:        2048000 kB\n",
+        0o444
+      ),
+      file("/proc/uptime", "1420.55 5482.12\n", 0o444),
+      file("/proc/1/cmdline", "/sbin/init\n", 0o444),
+      file("/proc/1024/cmdline", "/bin/bash\n", 0o444),
+      file("/proc/1024/status", "Name:\tbash\nState:\tS (sleeping)\nPid:\t1024\nPPid:\t412\nUid:\t1000\t1000\t1000\t1000\n", 0o444),
+      dir(`${HOME_PATH}/Documents/syscalls`),
+      file(
+        `${HOME_PATH}/Documents/syscalls/getpid_demo.c`,
+        '#include <stdio.h>\n#include <unistd.h>\n\nint main(void) {\n    printf("PID: %d\\n", getpid());\n    printf("Parent PID: %d\\n", getppid());\n    return 0;\n}\n'
+      ),
+      file(
+        `${HOME_PATH}/Documents/syscalls/file_io.c`,
+        '#include <fcntl.h>\n#include <stdio.h>\n#include <string.h>\n#include <unistd.h>\n\nint main(void) {\n    int fd = open("demo.txt", O_CREAT | O_RDWR | O_TRUNC, 0644);\n    if (fd < 0) { perror("open"); return 1; }\n    const char *msg = "Hello POSIX syscalls!\\n";\n    write(fd, msg, strlen(msg));\n    lseek(fd, 0, SEEK_SET);\n    char buf[64] = {0};\n    ssize_t n = read(fd, buf, sizeof(buf) - 1);\n    printf("Read %zd bytes: %s", n, buf);\n    close(fd);\n    return 0;\n}\n'
+      ),
+      file(
+        `${HOME_PATH}/Documents/syscalls/fork_wait.c`,
+        '#include <stdio.h>\n#include <stdlib.h>\n#include <sys/wait.h>\n#include <unistd.h>\n\nint main(void) {\n    pid_t pid = fork();\n    if (pid < 0) { perror("fork"); return 1; }\n    if (pid == 0) {\n        printf("Child process (PID %d, PPID %d)\\n", getpid(), getppid());\n        exit(0);\n    } else {\n        int status = 0;\n        wait(&status);\n        printf("Parent waited for child %d (exit %d)\\n", pid, WEXITSTATUS(status));\n    }\n    return 0;\n}\n'
+      ),
+      file(
+        `${HOME_PATH}/Documents/syscalls/signal_demo.c`,
+        '#include <signal.h>\n#include <stdio.h>\n#include <unistd.h>\n\nvoid handle_alarm(int sig) {\n    printf("Caught signal %d (SIGALRM)\\n", sig);\n}\n\nint main(void) {\n    signal(SIGALRM, handle_alarm);\n    alarm(1);\n    pause();\n    return 0;\n}\n'
+      ),
       file(
         `${HOME_PATH}/Desktop/welcome.txt`,
         "Welcome to Ubuntu Web Desktop!\n\nFiles created here or in Terminal share the same IndexedDB filesystem.\nTry running `ls Desktop` or `cat Desktop/welcome.txt` in Terminal.\n"
@@ -308,6 +347,16 @@
             const node = ensureInode(rawNode);
             if (node !== rawNode) backfilled.push(node);
             nodes.set(node.path, node);
+          });
+          // Backfill new virtual /proc and Documents/syscalls starter files if missing
+          createSeedNodes().forEach((seedNode) => {
+            if (
+              (seedNode.path.startsWith("/proc") || seedNode.path.startsWith(`${HOME_PATH}/Documents/syscalls`)) &&
+              !nodes.has(seedNode.path)
+            ) {
+              nodes.set(seedNode.path, seedNode);
+              backfilled.push(seedNode);
+            }
           });
           if (backfilled.length > 0) {
             await persistChanges(db, { puts: backfilled });

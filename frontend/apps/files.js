@@ -8,6 +8,8 @@
     { label: "Documents", path: "/home/ubuntu/Documents" },
     { label: "Downloads", path: "/home/ubuntu/Downloads" },
     { label: "Pictures", path: "/home/ubuntu/Pictures" },
+    { label: "Syscalls Lab", path: "/home/ubuntu/Documents/syscalls" },
+    { label: "File System (/)", path: "/" },
   ];
 
   function createItemIcon(type) {
@@ -65,6 +67,7 @@
     let selectedName = null;
     let openFilePath = null;
     let viewMode = "grid"; // "grid" | "list"
+    let showHidden = false;
     let searchQuery = "";
     let statusOverride = null; // { text: string, isError: boolean } | null
 
@@ -148,6 +151,18 @@
     deleteBtn.textContent = "Delete";
     deleteBtn.title = "Delete selected item";
 
+    const infoBtn = document.createElement("button");
+    infoBtn.type = "button";
+    infoBtn.className = "fm-tool-btn fm-action-btn";
+    infoBtn.textContent = "Info";
+    infoBtn.title = "View properties & permissions";
+
+    const hiddenBtn = document.createElement("button");
+    hiddenBtn.type = "button";
+    hiddenBtn.className = "fm-tool-btn fm-action-btn";
+    hiddenBtn.textContent = "Hidden";
+    hiddenBtn.title = "Toggle hidden files (Ctrl+H)";
+
     const viewToggleBtn = document.createElement("button");
     viewToggleBtn.type = "button";
     viewToggleBtn.className = "fm-tool-btn fm-action-btn";
@@ -162,6 +177,8 @@
       newFileBtn,
       renameBtn,
       deleteBtn,
+      infoBtn,
+      hiddenBtn,
       viewToggleBtn
     );
 
@@ -204,7 +221,11 @@
     previewEditor.spellcheck = false;
     previewEditor.setAttribute("aria-label", "File contents");
 
-    previewPane.append(previewHeader, previewEditor);
+    const propsBox = document.createElement("dl");
+    propsBox.className = "fm-props";
+    propsBox.hidden = true;
+
+    previewPane.append(previewHeader, previewEditor, propsBox);
     entriesWrap.append(entries, previewPane);
 
     // Status bar
@@ -228,7 +249,39 @@
     function openPreview(node) {
       openFilePath = node.path;
       previewTitle.textContent = node.name;
+      previewEditor.hidden = false;
+      saveFileBtn.hidden = false;
+      propsBox.hidden = true;
       previewEditor.value = fs.readFile(node.path, "/");
+      previewPane.hidden = false;
+    }
+
+    function openProperties(node) {
+      openFilePath = null;
+      previewTitle.textContent = `${node.name} — Properties`;
+      previewEditor.hidden = true;
+      saveFileBtn.hidden = true;
+      propsBox.hidden = false;
+      propsBox.textContent = "";
+
+      const modeOctal = (node.mode ?? (node.type === "dir" ? 0o755 : 0o644)).toString(8).padStart(3, "0");
+      const rows = [
+        ["Name", node.name],
+        ["Path", node.path],
+        ["Type", node.type === "dir" ? "Directory" : "File"],
+        ["Size", node.type === "dir" ? "4096 B" : fs.formatSize(node.size || 0)],
+        ["Permissions", `${fs.formatPermissions(node)} (0${modeOctal})`],
+        ["Inode", String(node.inode ?? 0)],
+        ["Modified", new Date(node.updatedAt || Date.now()).toLocaleString()],
+      ];
+
+      rows.forEach(([k, v]) => {
+        const dt = document.createElement("dt");
+        dt.textContent = k;
+        const dd = document.createElement("dd");
+        dd.textContent = v;
+        propsBox.append(dt, dd);
+      });
       previewPane.hidden = false;
     }
 
@@ -354,8 +407,13 @@
 
       const query = searchQuery.trim().toLowerCase();
       const visible = items.filter(
-        (item) => !query || item.name.toLowerCase().includes(query)
+        (item) =>
+          (showHidden || !item.name.startsWith(".")) &&
+          (!query || item.name.toLowerCase().includes(query))
       );
+
+      hiddenBtn.classList.toggle("active-toggle", showHidden);
+      infoBtn.disabled = !selectedName;
 
       if (visible.length === 0) {
         const empty = document.createElement("div");
@@ -446,6 +504,27 @@
     viewToggleBtn.addEventListener("click", () => {
       viewMode = viewMode === "grid" ? "list" : "grid";
       render();
+    });
+
+    hiddenBtn.addEventListener("click", () => {
+      showHidden = !showHidden;
+      render();
+    });
+
+    infoBtn.addEventListener("click", () => {
+      if (!selectedName) return;
+      const targetPath = fs.path.join(currentPath, selectedName);
+      if (fs.exists(targetPath, "/")) {
+        openProperties(fs.stat(targetPath, "/"));
+      }
+    });
+
+    app.addEventListener("keydown", (event) => {
+      if (event.ctrlKey && event.key.toLowerCase() === "h") {
+        event.preventDefault();
+        showHidden = !showHidden;
+        render();
+      }
     });
 
     newFolderBtn.addEventListener("click", async () => {

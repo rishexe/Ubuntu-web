@@ -789,9 +789,101 @@ img {
   display: flex;
   flex-direction: column;
   height: 100%;
+  overflow: hidden;
+  cursor: text;
+}
+
+.terminal-tabbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px 0;
+  background-color: #24071b;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  flex-shrink: 0;
+}
+
+.terminal-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.terminal-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.terminal-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 7px 7px 0 0;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  color: rgba(238, 238, 236, 0.65);
+  background-color: transparent;
+  white-space: nowrap;
+}
+
+.terminal-tab:hover {
+  background-color: rgba(255, 255, 255, 0.06);
+  color: #eeeeec;
+}
+
+.terminal-tab.active {
+  background-color: #300a24;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.terminal-tab-close {
+  opacity: 0.7;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.terminal-tab-close:hover {
+  opacity: 1;
+  color: #ff8e72;
+}
+
+.terminal-new-tab {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  color: rgba(238, 238, 236, 0.8);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.terminal-new-tab:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+}
+
+.terminal-panes {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.terminal-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   padding: 12px 14px;
   overflow-y: auto;
-  cursor: text;
+}
+
+.terminal-pane[hidden] {
+  display: none;
 }
 
 .terminal-output {
@@ -977,6 +1069,35 @@ img {
 
 .fm-save-btn:hover {
   background-color: var(--accent-orange-hover) !important;
+}
+
+.fm-tool-btn.active-toggle {
+  background-color: rgba(233, 84, 32, 0.22);
+  color: var(--accent-orange);
+  font-weight: 600;
+}
+
+.fm-props {
+  padding: 12px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 12px;
+  font-size: 12.5px;
+  overflow-y: auto;
+}
+
+.fm-props[hidden] {
+  display: none;
+}
+
+.fm-props dt {
+  font-weight: 600;
+  color: var(--win-text-muted);
+}
+
+.fm-props dd {
+  color: var(--win-text);
+  word-break: break-word;
 }
 
 .fm-breadcrumbs {

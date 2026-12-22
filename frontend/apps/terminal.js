@@ -1,6 +1,6 @@
-// Ubuntu Web Desktop — Terminal Interface (Milestone 6)
-// Connects the terminal UI to the pluggable shell engine (window.UbuntuShell).
-// Features: colored ls output, Tab autocomplete, Up/Down history, Ctrl+L, Ctrl+C.
+// Ubuntu Web Desktop — Terminal Interface with Multiple Tabs (M6–M8)
+// Connects each tab to its own pluggable UbuntuShell sharing the same UbuntuFS.
+// Features: multi-tabs, colored ls/grep output, Tab autocomplete, Up/Down history, Ctrl+L, Ctrl+C.
 
 (function () {
   const MAX_HISTORY = 200;
@@ -25,26 +25,17 @@
     return prompt;
   }
 
-  /**
-   * Builds the Terminal DOM element wired to UbuntuFS + UbuntuShell.
-   * @param {{
-   *   fs: ReturnType<typeof window.UbuntuFS.createFilesystem>,
-   *   shell?: ReturnType<typeof window.UbuntuShell.createShell>
-   * }} options
-   */
-  function createTerminalApp({ fs, shell: providedShell }) {
+  function createTerminalSession(fs, tabLabel, onTitleChange) {
     const history = [];
     let historyIndex = 0;
 
-    const shell =
-      providedShell ||
-      window.UbuntuShell.createShell({
-        fs,
-        getHistory: () => history.slice(),
-      });
+    const shell = window.UbuntuShell.createShell({
+      fs,
+      getHistory: () => history.slice(),
+    });
 
-    const container = document.createElement("div");
-    container.className = "terminal-app";
+    const pane = document.createElement("div");
+    pane.className = "terminal-pane";
 
     const output = document.createElement("div");
     output.className = "terminal-output";
@@ -61,19 +52,21 @@
     input.spellcheck = false;
     input.autocomplete = "off";
     input.autocapitalize = "off";
-    input.setAttribute("aria-label", "Terminal command input");
+    input.setAttribute("aria-label", `${tabLabel} command input`);
 
     inputRow.append(inputPrompt, input);
-    container.append(output, inputRow);
+    pane.append(output, inputRow);
 
     function refreshPrompt() {
-      const next = createPromptSpan(fs.path.formatPrompt(shell.getCwd()));
+      const promptPath = fs.path.formatPrompt(shell.getCwd());
+      const next = createPromptSpan(promptPath);
       inputPrompt.replaceWith(next);
       inputPrompt = next;
+      if (onTitleChange) onTitleChange(promptPath);
     }
 
     function scrollToBottom() {
-      container.scrollTop = container.scrollHeight;
+      pane.scrollTop = pane.scrollHeight;
     }
 
     function print(text, className = "") {
@@ -120,7 +113,6 @@
       output.textContent = "";
     }
 
-    // Welcome banner
     print(
       `Welcome to Ubuntu Web Desktop 24.04 LTS (${
         fs.getStorageMode() === "indexeddb" ? "IndexedDB persistent FS" : "in-memory FS"
@@ -212,24 +204,118 @@
       }
     });
 
-    // If cwd gets removed from Files, safely drop back to home directory
-    const unsubscribe = fs.onChange(() => {
-      if (!fs.exists(shell.getCwd(), "/")) {
-        shell.setCwd(fs.HOME_PATH);
-        refreshPrompt();
-      }
-    });
-
-    container._onWindowClose = unsubscribe;
-
-    container.addEventListener("click", () => {
+    pane.addEventListener("click", () => {
       const selection = window.getSelection();
       if (selection && selection.toString().length > 0) return;
       input.focus();
     });
 
-    requestAnimationFrame(() => input.focus());
+    return {
+      pane,
+      focus: () => input.focus(),
+      syncCwd() {
+        if (!fs.exists(shell.getCwd(), "/")) {
+          shell.setCwd(fs.HOME_PATH);
+          refreshPrompt();
+        }
+      },
+    };
+  }
 
+  /**
+   * Builds the multi-tab Terminal app DOM element.
+   */
+  function createTerminalApp({ fs }) {
+    const container = document.createElement("div");
+    container.className = "terminal-app";
+
+    const tabBar = document.createElement("div");
+    tabBar.className = "terminal-tabbar";
+
+    const tabsList = document.createElement("div");
+    tabsList.className = "terminal-tabs";
+
+    const newTabBtn = document.createElement("button");
+    newTabBtn.type = "button";
+    newTabBtn.className = "terminal-new-tab";
+    newTabBtn.textContent = "+";
+    newTabBtn.title = "New terminal tab";
+    newTabBtn.setAttribute("aria-label", "New terminal tab");
+
+    tabBar.append(tabsList, newTabBtn);
+
+    const panesWrap = document.createElement("div");
+    panesWrap.className = "terminal-panes";
+
+    container.append(tabBar, panesWrap);
+
+    const tabs = [];
+    let activeTabId = null;
+    let nextTabId = 1;
+
+    function activateTab(id) {
+      activeTabId = id;
+      tabs.forEach((tab) => {
+        const isActive = tab.id === id;
+        tab.button.classList.toggle("active", isActive);
+        tab.session.pane.hidden = !isActive;
+      });
+      const current = tabs.find((t) => t.id === id);
+      if (current) requestAnimationFrame(() => current.session.focus());
+    }
+
+    function closeTab(id) {
+      if (tabs.length <= 1) return;
+      const idx = tabs.findIndex((t) => t.id === id);
+      if (idx === -1) return;
+      const [removed] = tabs.splice(idx, 1);
+      removed.button.remove();
+      removed.session.pane.remove();
+      if (activeTabId === id) {
+        const fallback = tabs[Math.max(0, idx - 1)];
+        if (fallback) activateTab(fallback.id);
+      }
+    }
+
+    function addTab() {
+      const id = nextTabId++;
+      const labelEl = document.createElement("span");
+      labelEl.className = "terminal-tab-label";
+      labelEl.textContent = `ubuntu: ~`;
+
+      const closeEl = document.createElement("span");
+      closeEl.className = "terminal-tab-close";
+      closeEl.textContent = "×";
+      closeEl.title = "Close tab";
+      closeEl.addEventListener("click", (event) => {
+        event.stopPropagation();
+        closeTab(id);
+      });
+
+      const tabBtn = document.createElement("button");
+      tabBtn.type = "button";
+      tabBtn.className = "terminal-tab";
+      tabBtn.append(labelEl, closeEl);
+      tabBtn.addEventListener("click", () => activateTab(id));
+
+      const session = createTerminalSession(fs, `Terminal ${id}`, (promptPath) => {
+        labelEl.textContent = `ubuntu: ${promptPath}`;
+      });
+
+      tabs.push({ id, button: tabBtn, session });
+      tabsList.appendChild(tabBtn);
+      panesWrap.appendChild(session.pane);
+      activateTab(id);
+    }
+
+    newTabBtn.addEventListener("click", addTab);
+
+    const unsubscribe = fs.onChange(() => {
+      tabs.forEach((tab) => tab.session.syncCwd());
+    });
+    container._onWindowClose = unsubscribe;
+
+    addTab();
     return container;
   }
 

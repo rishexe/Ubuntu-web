@@ -68,7 +68,7 @@
         continue;
       }
 
-      if (ch === "|" || ch === ";" || ch === ">" || ch === "<") {
+      if (ch === "|" || ch === ";" || ch === ">" || ch === "<" || ch === "&") {
         tokens.push({ type: "op", value: ch });
         i += 1;
         continue;
@@ -90,7 +90,7 @@
         const c = input[i];
         if (c === " " || c === "\t" || c === "\r" || c === "\n") break;
         if (c === "|" || c === ";" || c === ">" || c === "<") break;
-        if (c === "&" && input[i + 1] === "&") break;
+        if (c === "&") break;
         if ((c === "2" || c === "1") && input[i + 1] === ">" && parts.length === 0 && currentText === "") break;
 
         if (c === "$" && input.slice(i, i + 3) === "$((") {
@@ -450,6 +450,13 @@
       if (tok.type === "op") {
         if (tok.value === "|") {
           finishCmd();
+        } else if (tok.value === "&") {
+          finishCmd();
+          if (pipeline.length > 0) {
+            lists.push({ op: currentOp, pipeline, background: true });
+          }
+          pipeline = [];
+          currentOp = null;
         } else if (tok.value === ";" || tok.value === "&&" || tok.value === "||") {
           finishPipeline();
           currentOp = tok.value === ";" ? null : tok.value;
@@ -1125,8 +1132,23 @@
     uname: "uname [-asnrm] — Print system info (simulated Ubuntu 24.04 metadata).",
     date: "date — Print current browser date/time.",
     id: "id — Print user/group IDs (simulated ubuntu uid=1000).",
-    ps: "ps — List session processes (SIMULATED — no real Linux kernel).",
-    kill: "kill <pid> — Stop a simulated session job (SIMULATED).",
+    ps: "ps [-ef] — List session processes (SIMULATED — no real Linux kernel).",
+    pstree: "pstree — Display simulated process tree.",
+    top: "top — Show simulated system/process snapshot.",
+    jobs: "jobs — List background jobs.",
+    fg: "fg [%job] — Bring background job to foreground.",
+    bg: "bg [%job] — Resume stopped job in background.",
+    sleep: "sleep <seconds> — Pause execution (supports & for background).",
+    pkill: "pkill <name> — Kill simulated processes matching name.",
+    kill: "kill [-9|-STOP|-CONT|-TERM|-INT|-HUP] <pid> — Send signal to simulated PID.",
+    crontab: "crontab [-l|-r|-e|file] — Manage simulated cron schedule (persisted).",
+    at: "at <time...> — Schedule simulated one-shot job from stdin (persisted).",
+    atq: "atq — List scheduled `at` jobs.",
+    atrm: "atrm <id> — Remove a scheduled `at` job.",
+    who: "who — Show logged-in users (simulated).",
+    w: "w — Show who is logged in and activity (simulated).",
+    free: "free [-h|-m] — Show memory usage (simulated).",
+    ifconfig: "ifconfig — Show network interfaces (simulated).",
     export: "export VAR=value — Set environment variable.",
     unset: "unset VAR — Remove environment variable.",
     env: "env — Print environment variables.",
@@ -1178,10 +1200,51 @@
     let setExitOnError = false;
     const traps = {};
 
+    const CRON_KEY = "ubuntu-web-crontab";
+    const AT_KEY = "ubuntu-web-at-jobs";
+
+    function loadStorageJson(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch {
+        return fallback;
+      }
+    }
+
+    function saveStorageJson(key, val) {
+      try {
+        localStorage.setItem(key, JSON.stringify(val));
+      } catch {
+        // Ignore storage errors (e.g. Node VM or private mode)
+      }
+    }
+
+    let cronLines = loadStorageJson(CRON_KEY, []);
+    let atJobs = loadStorageJson(AT_KEY, []);
+    let nextAtId = atJobs.reduce((m, j) => Math.max(m, j.id || 0), 0) + 1;
+    let nextPid = 1100;
+    let nextJobId = 1;
+    const jobsList = [];
+
     // Simulated session process table (exact GNU `ps` stdout; simulation documented in help/man)
     let simProcesses = [
-      { pid: 1024, tty: "pts/0", time: "00:00:00", cmd: "bash" },
+      { pid: 1, ppid: 0, user: "root", tty: "?", time: "00:00:01", state: "S", cmd: "/sbin/init" },
+      { pid: 412, ppid: 1, user: "ubuntu", tty: "?", time: "00:00:03", state: "S", cmd: "gnome-shell" },
+      { pid: 1024, ppid: 412, user: "ubuntu", tty: "pts/0", time: "00:00:00", state: "S", cmd: "bash" },
     ];
+
+    const SIGNAL_MAP = {
+      HUP: 1, 1: 1,
+      INT: 2, 2: 2,
+      QUIT: 3, 3: 3,
+      FPE: 8, 8: 8,
+      KILL: 9, 9: 9,
+      ALRM: 14, 14: 14,
+      TERM: 15, 15: 15,
+      CONT: 18, 18: 18,
+      STOP: 19, 19: 19,
+    };
 
     function getVar(name, localVars = {}) {
       if (name === "?") return String(lastExitCode);
@@ -1378,30 +1441,285 @@
           }
 
           case "ps": {
+            const { flags } = parseFlags(args);
+            const full = flags.has("e") || flags.has("f");
+            if (full) {
+              const header = "UID          PID    PPID  C STIME TTY          TIME CMD";
+              const rows = [
+                ...simProcesses,
+                { pid: nextPid + 1, ppid: 1024, user: "ubuntu", tty: "pts/0", time: "00:00:00", state: "R", cmd: "ps -ef" },
+              ].map(
+                (p) =>
+                  `${p.user.padEnd(8)} ${String(p.pid).padStart(7)} ${String(p.ppid).padStart(7)}  0 00:00 ${p.tty.padEnd(8)} ${p.time} ${p.cmd}`
+              );
+              return out(`${[header, ...rows].join("\n")}\n`);
+            }
             const header = "    PID TTY          TIME CMD";
             const rows = [
-              ...simProcesses,
-              { pid: 1099, tty: "pts/0", time: "00:00:00", cmd: "ps" },
-            ].map(
-              (p) => `${String(p.pid).padStart(7)} ${p.tty.padEnd(8)} ${p.time} ${p.cmd}`
-            );
+              ...simProcesses.filter((p) => p.tty === "pts/0"),
+              { pid: nextPid + 1, tty: "pts/0", time: "00:00:00", cmd: "ps" },
+            ].map((p) => `${String(p.pid).padStart(7)} ${p.tty.padEnd(8)} ${p.time} ${p.cmd}`);
             return out(`${[header, ...rows].join("\n")}\n`);
           }
 
+          case "pstree": {
+            const lines = ["systemd─┬─gnome-shell───bash───pstree"];
+            jobsList.forEach((j, i) => {
+              const branch = i === jobsList.length - 1 ? "        └─" : "        ├─";
+              lines.push(`${branch}${j.cmd} [${j.state}]`);
+            });
+            return out(`${lines.join("\n")}\n`);
+          }
+
+          case "top": {
+            const now = new Date();
+            const hms = now.toTimeString().slice(0, 8);
+            const running = simProcesses.filter((p) => p.state === "R").length;
+            const stopped = simProcesses.filter((p) => p.state === "T").length;
+            const lines = [
+              `top - ${hms} up 23 min,  1 user,  load average: 0.14, 0.10, 0.08`,
+              `Tasks: ${String(simProcesses.length).padStart(3)} total, ${String(Math.max(1, running)).padStart(3)} running, ${String(simProcesses.length - stopped - Math.max(1, running)).padStart(3)} sleeping, ${String(stopped).padStart(3)} stopped,   0 zombie`,
+              "%Cpu(s):  1.8 us,  0.6 sy,  0.0 ni, 97.6 id,  0.0 wa,  0.0 hi,  0.0 si,  0.0 st",
+              "MiB Mem :   8000.0 total,   5000.0 free,   1906.0 used,   1094.0 buff/cache",
+              "MiB Swap:   2000.0 total,   2000.0 free,      0.0 used.   6094.0 avail Mem",
+              "",
+              "    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND",
+              ...simProcesses.map(
+                (p) =>
+                  `${String(p.pid).padStart(7)} ${p.user.padEnd(9)} 20   0   14280   4620   3420 ${p.state}   0.0   0.1   ${p.time} ${p.cmd}`
+              ),
+            ];
+            return out(`${lines.join("\n")}\n`);
+          }
+
+          case "sleep": {
+            const secs = Math.max(0, parseFloat(args[0]) || 0);
+            const ms = Math.min(secs * 1000, 3000);
+            await new Promise((resolve) => setTimeout(resolve, ms));
+            return out("");
+          }
+
+          case "jobs": {
+            if (jobsList.length === 0) return out("");
+            const lines = jobsList.map(
+              (j, i) => `[${j.id}]${i === jobsList.length - 1 ? "+" : "-"}  ${j.state.padEnd(24)}${j.cmd} &`
+            );
+            return out(`${lines.join("\n")}\n`);
+          }
+
+          case "fg": {
+            if (jobsList.length === 0) return errOut("bash: fg: current: no such job");
+            const idArg = (args[0] || "").replace(/^%/, "");
+            const idx = idArg ? jobsList.findIndex((j) => String(j.id) === idArg) : jobsList.length - 1;
+            if (idx === -1) return errOut(`bash: fg: %${idArg}: no such job`);
+            const job = jobsList.splice(idx, 1)[0];
+            simProcesses = simProcesses.filter((p) => p.pid !== job.pid);
+            return out(`${job.cmd}\n`);
+          }
+
+          case "bg": {
+            if (jobsList.length === 0) return errOut("bash: bg: current: no such job");
+            const idArg = (args[0] || "").replace(/^%/, "");
+            const job = idArg ? jobsList.find((j) => String(j.id) === idArg) : jobsList[jobsList.length - 1];
+            if (!job) return errOut(`bash: bg: %${idArg}: no such job`);
+            job.state = "Running";
+            const proc = simProcesses.find((p) => p.pid === job.pid);
+            if (proc) proc.state = "S";
+            return out(`[${job.id}]+ ${job.cmd} &\n`);
+          }
+
+          case "pkill": {
+            const pattern = args.find((a) => !a.startsWith("-"));
+            if (!pattern) return errOut("pkill: no matching criteria specified");
+            const matched = simProcesses.filter(
+              (p) => p.pid !== 1 && p.pid !== 1024 && p.cmd.toLowerCase().includes(pattern.toLowerCase())
+            );
+            if (matched.length === 0) return out("", 1);
+            const pids = new Set(matched.map((p) => p.pid));
+            simProcesses = simProcesses.filter((p) => !pids.has(p.pid));
+            for (let i = jobsList.length - 1; i >= 0; i -= 1) {
+              if (pids.has(jobsList[i].pid)) jobsList.splice(i, 1);
+            }
+            return out("", 0);
+          }
+
           case "kill": {
-            const pidArg = args.find((a) => !a.startsWith("-"));
-            if (!pidArg || !/^\d+$/.test(pidArg)) {
+            let signal = "TERM";
+            const targets = [];
+            for (let i = 0; i < args.length; i += 1) {
+              const a = args[i];
+              if (a === "-l") {
+                return out(" 1) SIGHUP\t 2) SIGINT\t 3) SIGQUIT\t 8) SIGFPE\n 9) SIGKILL\t14) SIGALRM\t15) SIGTERM\t18) SIGCONT\t19) SIGSTOP\n");
+              }
+              if (a === "-s" && i + 1 < args.length) {
+                signal = args[++i].replace(/^SIG/i, "").toUpperCase();
+              } else if (a.startsWith("-") && a.length > 1) {
+                signal = a.slice(1).replace(/^SIG/i, "").toUpperCase();
+              } else {
+                targets.push(a);
+              }
+            }
+            if (targets.length === 0) {
               return errOut("kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]");
             }
-            const pid = parseInt(pidArg, 10);
-            if (pid === 1) return errOut(`bash: kill: (1) - Operation not permitted`);
-            const found = simProcesses.find((p) => p.pid === pid);
-            if (!found) return errOut(`bash: kill: (${pid}) - No such process`);
-            if (pid === 1024) {
-              return errOut("bash: kill: (1024) - interactive shell protected");
+            if (!Object.prototype.hasOwnProperty.call(SIGNAL_MAP, signal)) {
+              return errOut(`bash: kill: ${signal}: invalid signal specification`);
             }
-            simProcesses = simProcesses.filter((p) => p.pid !== pid);
+            const sigNum = SIGNAL_MAP[signal];
+            for (const target of targets) {
+              let pid;
+              if (target.startsWith("%")) {
+                const job = jobsList.find((j) => String(j.id) === target.slice(1));
+                if (!job) return errOut(`bash: kill: ${target}: no such job`);
+                pid = job.pid;
+              } else if (/^\d+$/.test(target)) {
+                pid = parseInt(target, 10);
+              } else {
+                return errOut(`bash: kill: ${target}: arguments must be process or job IDs`);
+              }
+              if (pid === 1) return errOut("bash: kill: (1) - Operation not permitted");
+              const proc = simProcesses.find((p) => p.pid === pid);
+              if (!proc) return errOut(`bash: kill: (${pid}) - No such process`);
+              if (pid === 1024) return errOut("bash: kill: (1024) - interactive shell protected");
+
+              const job = jobsList.find((j) => j.pid === pid);
+              if (sigNum === 19) {
+                proc.state = "T";
+                if (job) job.state = "Stopped";
+              } else if (sigNum === 18) {
+                proc.state = "S";
+                if (job) job.state = "Running";
+              } else {
+                simProcesses = simProcesses.filter((p) => p.pid !== pid);
+                const ji = jobsList.findIndex((j) => j.pid === pid);
+                if (ji !== -1) jobsList.splice(ji, 1);
+              }
+            }
             return out("");
+          }
+
+          case "crontab": {
+            const { flags, positionals } = parseFlags(args);
+            if (flags.has("l")) {
+              if (cronLines.length === 0) return errOut("no crontab for ubuntu");
+              return out(`${cronLines.join("\n")}\n`);
+            }
+            if (flags.has("r")) {
+              cronLines = [];
+              saveStorageJson(CRON_KEY, cronLines);
+              return out("");
+            }
+            if (flags.has("e")) {
+              return out(
+                "# Edit a schedule file (e.g. mycron.txt) and install it with: crontab mycron.txt\n# Format: MIN HOUR DAY MONTH WEEKDAY COMMAND\n"
+              );
+            }
+            if (positionals[0]) {
+              const content = fs.readFile(positionals[0], cwd);
+              cronLines = content
+                .replace(/\r/g, "")
+                .split("\n")
+                .map((l) => l.trim())
+                .filter((l) => l && !l.startsWith("#"));
+              saveStorageJson(CRON_KEY, cronLines);
+              return out("");
+            }
+            return errOut("crontab: usage: crontab [-e | -l | -r | file]");
+          }
+
+          case "at": {
+            const when = args.join(" ").trim();
+            if (!when) return errOut("at: missing time specification");
+            const cmdText = stdin.trim();
+            if (!cmdText) return errOut("at: empty command (pipe one in, e.g. echo \"date\" | at 14:30)");
+            const job = {
+              id: nextAtId++,
+              when,
+              cmd: cmdText,
+              createdAt: new Date().toISOString(),
+            };
+            atJobs.push(job);
+            saveStorageJson(AT_KEY, atJobs);
+            return { stdout: "", stderr: `job ${job.id} at ${when}\n`, exitCode: 0 };
+          }
+
+          case "atq": {
+            if (atJobs.length === 0) return out("");
+            const lines = atJobs.map((j) => `${j.id}\t${j.when}\ta ubuntu (${j.cmd})`);
+            return out(`${lines.join("\n")}\n`);
+          }
+
+          case "atrm": {
+            if (args.length === 0) return errOut("atrm: missing job number");
+            for (const idStr of args) {
+              const id = parseInt(idStr, 10);
+              const idx = atJobs.findIndex((j) => j.id === id);
+              if (idx === -1) return errOut(`Cannot find jobid ${idStr}`);
+              atJobs.splice(idx, 1);
+            }
+            saveStorageJson(AT_KEY, atJobs);
+            return out("");
+          }
+
+          case "who": {
+            const d = new Date();
+            const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+            return out(`ubuntu   pts/0        ${stamp} (browser)\n`);
+          }
+
+          case "w": {
+            const hms = new Date().toTimeString().slice(0, 8);
+            const lines = [
+              ` ${hms} up 23 min,  1 user,  load average: 0.14, 0.10, 0.08`,
+              "USER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU WHAT",
+              `ubuntu   pts/0    browser          00:00    0.00s  0.04s  0.00s w`,
+            ];
+            return out(`${lines.join("\n")}\n`);
+          }
+
+          case "free": {
+            const { flags } = parseFlags(args);
+            if (flags.has("h")) {
+              return out(
+                [
+                  "               total        used        free      shared  buff/cache   available",
+                  "Mem:           7.8Gi       1.9Gi       4.9Gi       128Mi       1.1Gi       5.9Gi",
+                  "Swap:          2.0Gi          0B       2.0Gi",
+                ].join("\n") + "\n"
+              );
+            }
+            if (flags.has("m")) {
+              return out(
+                [
+                  "               total        used        free      shared  buff/cache   available",
+                  "Mem:            8000        1906        5000         128        1094        6094",
+                  "Swap:           2000           0        2000",
+                ].join("\n") + "\n"
+              );
+            }
+            return out(
+              [
+                "               total        used        free      shared  buff/cache   available",
+                "Mem:         8192000     1951744     5120000      131072     1120256     6240256",
+                "Swap:        2048000           0     2048000",
+              ].join("\n") + "\n"
+            );
+          }
+
+          case "ifconfig": {
+            return out(
+              [
+                "eth0: flags=4163<UP,BROADCAST,RUNNING,MULTICAST>  mtu 1500",
+                "        inet 10.0.2.15  netmask 255.255.255.0  broadcast 10.0.2.255",
+                "        ether 52:54:00:12:34:56  txqueuelen 1000  (Ethernet)",
+                "        RX packets 1420  bytes 1843200 (1.8 MB)",
+                "        TX packets 980  bytes 245760 (245.7 KB)",
+                "",
+                "lo: flags=73<UP,LOOPBACK,RUNNING>  mtu 65536",
+                "        inet 127.0.0.1  netmask 255.0.0.0",
+                "        loop  txqueuelen 1000  (Local Loopback)",
+              ].join("\n") + "\n"
+            );
           }
 
           case "history": {
@@ -2573,6 +2891,30 @@
       for (const entry of lists) {
         if (entry.op === "&&" && lastExitCode !== 0) continue;
         if (entry.op === "||" && lastExitCode === 0) continue;
+
+        if (entry.background && entry.pipeline.length === 1) {
+          const cmdSpec = entry.pipeline[0];
+          const getVarFn = (name) => getVar(name, localVars);
+          const getArrayFn = (name) => getArray(name);
+          const bgArgs = cmdSpec.words.flatMap((wp) => expandWordParts(wp, getVarFn, fs, cwd, getArrayFn));
+          const bgCmd = bgArgs.join(" ");
+          const pid = nextPid++;
+          const jobId = nextJobId++;
+          lastBgPid = String(pid);
+          jobsList.push({ id: jobId, pid, state: "Running", cmd: bgCmd });
+          simProcesses.push({
+            pid,
+            ppid: 1024,
+            user: "ubuntu",
+            tty: "pts/0",
+            time: "00:00:00",
+            state: "S",
+            cmd: bgCmd,
+          });
+          combinedStdout += `[${jobId}] ${pid}\n`;
+          lastExitCode = 0;
+          continue;
+        }
 
         let pipeData = "";
         let finalResult = { stdout: "", stderr: "", exitCode: 0 };
