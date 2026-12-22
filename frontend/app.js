@@ -1,11 +1,13 @@
-// Ubuntu Web Desktop — Main script (Milestone 1)
+// Ubuntu Web Desktop — Main script (Milestones 1 & 2)
 
 const THEME_STORAGE_KEY = "ubuntu-web-theme";
 
 const rootElement = document.documentElement;
 const clockElement = document.getElementById("top-bar-clock");
 const workspaceElement = document.getElementById("workspace");
+const windowLayer = document.getElementById("window-layer");
 const desktopIcons = document.querySelectorAll(".desktop-icon");
+const dockAppButtons = document.querySelectorAll(".dock-item[data-app]");
 
 const systemMenuBtn = document.getElementById("system-menu-btn");
 const quickSettingsMenu = document.getElementById("quick-settings");
@@ -96,14 +98,110 @@ function setupQuickSettings() {
 }
 
 /**
- * Handles simple desktop icon selection (single click selects, empty area clears).
+ * Creates placeholder content for Milestone 2 windows (replaced in Milestone 3).
  */
-function setupDesktopIconSelection() {
+function createPlaceholderContent(heading, subtitle) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "win-placeholder";
+
+  const title = document.createElement("h2");
+  title.textContent = heading;
+
+  const note = document.createElement("p");
+  note.textContent = subtitle;
+
+  wrapper.append(title, note);
+  return wrapper;
+}
+
+/**
+ * Registry of runnable desktop applications.
+ */
+const APPS = {
+  terminal: {
+    title: "ubuntu@ubuntu-web: ~",
+    icon: "assets/icons/terminal.svg",
+    width: 680,
+    height: 430,
+    contentClass: "window-body-terminal",
+    createContent() {
+      const box = document.createElement("div");
+      box.className = "terminal-placeholder";
+      const line = document.createElement("p");
+      line.innerHTML = `<span class="term-prompt">ubuntu@ubuntu-web</span>:<span class="term-path">~</span>$ <span class="term-cursor" aria-hidden="true"></span>`;
+      const hint = document.createElement("p");
+      hint.className = "term-hint";
+      hint.textContent = "Terminal interface arrives in Milestone 3.";
+      box.append(line, hint);
+      return box;
+    },
+  },
+  files: {
+    title: "Home",
+    icon: "assets/icons/files.svg",
+    width: 720,
+    height: 460,
+    createContent: () =>
+      createPlaceholderContent(
+        "Files",
+        "File Manager interface arrives in Milestone 3."
+      ),
+  },
+  settings: {
+    title: "Settings",
+    icon: "assets/icons/settings.svg",
+    width: 660,
+    height: 460,
+    createContent: () =>
+      createPlaceholderContent(
+        "Settings",
+        "Settings interface arrives in Milestone 3. Use the top-right menu for Dark Style."
+      ),
+  },
+};
+
+/**
+ * Syncs the Ubuntu-style orange dot indicator on the left edge of dock icons.
+ */
+function updateDockIndicator(appId, state) {
+  const button = document.querySelector(`.dock-item[data-app="${appId}"]`);
+  if (!button) return;
+
+  button.classList.toggle("running", state.open);
+  button.classList.toggle("focused", state.focused);
+  button.classList.toggle("minimized", state.minimized);
+}
+
+/**
+ * Sets up the reusable window manager and connects dock + desktop triggers.
+ */
+function setupWindows() {
+  const wm = window.UbuntuWindowManager.createWindowManager({
+    windowLayer,
+    workspace: workspaceElement,
+    apps: APPS,
+    onStateChange: updateDockIndicator,
+  });
+
+  dockAppButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      wm.openApp(button.dataset.app, { toggleIfFocused: true });
+    });
+  });
+
   desktopIcons.forEach((icon) => {
     icon.addEventListener("click", (event) => {
       event.stopPropagation();
       desktopIcons.forEach((other) => other.classList.remove("selected"));
       icon.classList.add("selected");
+    });
+
+    icon.addEventListener("dblclick", (event) => {
+      event.stopPropagation();
+      const appId = icon.dataset.app;
+      if (appId) {
+        wm.openApp(appId);
+      }
     });
   });
 
@@ -116,4 +214,4 @@ loadSavedTheme();
 updateClock();
 setInterval(updateClock, 1000);
 setupQuickSettings();
-setupDesktopIconSelection();
+setupWindows();

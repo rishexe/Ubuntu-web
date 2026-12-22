@@ -31,11 +31,26 @@
   --qs-slider-track: #d4d4d8;
   --qs-shadow: 0 12px 32px rgba(0, 0, 0, 0.36);
 
+  /* Window tokens — Light Style default */
+  --win-bg: #fafafa;
+  --win-text: #222226;
+  --win-text-muted: #5e5e66;
+  --win-header-bg: #ebebee;
+  --win-header-unfocused: #f3f3f5;
+  --win-border: rgba(0, 0, 0, 0.16);
+  --win-divider: rgba(0, 0, 0, 0.1);
+  --win-btn-bg: rgba(0, 0, 0, 0.08);
+  --win-btn-hover: rgba(0, 0, 0, 0.16);
+  --win-shadow: 0 18px 46px rgba(0, 0, 0, 0.36);
+  --win-shadow-unfocused: 0 10px 26px rgba(0, 0, 0, 0.22);
+
   --radius-pill: 999px;
   --radius-item: 10px;
   --radius-icon: 8px;
+  --radius-window: 12px;
 
   --font-ui: "Ubuntu", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Ubuntu Mono", "Cascadia Mono", "Consolas", monospace;
 }
 
 /* Dark Style overrides */
@@ -49,6 +64,19 @@
   --qs-chip-hover: #4c4c51;
   --qs-slider-track: #525256;
   --qs-shadow: 0 14px 36px rgba(0, 0, 0, 0.56);
+
+  /* Window tokens — Dark Style */
+  --win-bg: #242426;
+  --win-text: #f2f2f5;
+  --win-text-muted: rgba(242, 242, 245, 0.64);
+  --win-header-bg: #323236;
+  --win-header-unfocused: #2a2a2d;
+  --win-border: rgba(255, 255, 255, 0.12);
+  --win-divider: rgba(255, 255, 255, 0.08);
+  --win-btn-bg: rgba(255, 255, 255, 0.1);
+  --win-btn-hover: rgba(255, 255, 255, 0.2);
+  --win-shadow: 0 20px 52px rgba(0, 0, 0, 0.58);
+  --win-shadow-unfocused: 0 10px 26px rgba(0, 0, 0, 0.36);
 }
 
 /* Reset */
@@ -475,6 +503,33 @@ img {
   outline-offset: 1px;
 }
 
+/* Ubuntu-style running indicator dot on the left edge of dock icons */
+.dock-item.running::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  transform: translateY(-50%);
+  background-color: var(--accent-orange);
+  transition: height 140ms ease, background-color 140ms ease;
+}
+
+.dock-item.running.focused {
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.dock-item.running.focused::before {
+  height: 14px;
+  border-radius: var(--radius-pill);
+}
+
+.dock-item.running.minimized::before {
+  opacity: 0.65;
+}
+
 .dock-separator {
   width: 34px;
   height: 1px;
@@ -558,11 +613,275 @@ img {
   outline-offset: 2px;
 }
 
-/* Future mount layer for Milestone 2 windows */
+/* Window Layer & Reusable Ubuntu Windows (Milestone 2) */
 #window-layer {
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+
+.window {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  border-radius: var(--radius-window);
+  overflow: hidden;
+  background-color: var(--win-bg);
+  color: var(--win-text);
+  border: 1px solid var(--win-border);
+  box-shadow: var(--win-shadow-unfocused);
+  transition: box-shadow 140ms ease;
+}
+
+.window.focused {
+  box-shadow: var(--win-shadow);
+}
+
+.window.minimized {
+  display: none;
+}
+
+.window.maximized {
+  left: 0 !important;
+  top: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0;
+  border: none;
+}
+
+.window.dragging,
+.window.resizing {
+  transition: none;
+}
+
+/* Title bar */
+.window-titlebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 38px;
+  padding: 0 10px 0 14px;
+  flex-shrink: 0;
+  background-color: var(--win-header-unfocused);
+  border-bottom: 1px solid var(--win-divider);
+  cursor: grab;
+  touch-action: none;
+}
+
+.window.focused .window-titlebar {
+  background-color: var(--win-header-bg);
+}
+
+.window.dragging .window-titlebar {
+  cursor: grabbing;
+}
+
+.window.maximized .window-titlebar {
+  cursor: default;
+}
+
+.window-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.window-title-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.window-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.win-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.win-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background-color: var(--win-btn-bg);
+  color: var(--win-text);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.win-btn svg {
+  width: 12px;
+  height: 12px;
+}
+
+.win-btn:hover {
+  background-color: var(--win-btn-hover);
+}
+
+.win-btn-close:hover {
+  background-color: var(--accent-orange);
+  color: #ffffff;
+}
+
+/* Window body */
+.window-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  user-select: text;
+}
+
+.win-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  padding: 24px;
+  text-align: center;
+}
+
+.win-placeholder h2 {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.win-placeholder p {
+  font-size: 13.5px;
+  color: var(--win-text-muted);
+  max-width: 360px;
+}
+
+/* Authentic Ubuntu terminal surface (dark in both Light & Dark Style) */
+.window-body-terminal {
+  background-color: #300a24;
+  color: #eeeeec;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.45;
+  padding: 12px 14px;
+}
+
+.term-prompt {
+  color: #8ae234;
+  font-weight: 700;
+}
+
+.term-path {
+  color: #729fcf;
+  font-weight: 700;
+}
+
+.term-cursor {
+  display: inline-block;
+  width: 8px;
+  height: 15px;
+  vertical-align: text-bottom;
+  background-color: #eeeeec;
+  animation: term-blink 1s steps(2, start) infinite;
+}
+
+.term-hint {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: rgba(238, 238, 236, 0.58);
+}
+
+@keyframes term-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* 8-direction resize handles (M2.7) */
+.resize-handle {
+  position: absolute;
+  z-index: 5;
+  touch-action: none;
+}
+
+.window.maximized .resize-handle {
+  display: none;
+}
+
+.resize-n {
+  top: 0;
+  left: 10px;
+  right: 10px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.resize-s {
+  bottom: 0;
+  left: 10px;
+  right: 10px;
+  height: 6px;
+  cursor: ns-resize;
+}
+
+.resize-e {
+  top: 10px;
+  bottom: 10px;
+  right: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.resize-w {
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 6px;
+  cursor: ew-resize;
+}
+
+.resize-nw {
+  top: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nwse-resize;
+}
+
+.resize-ne {
+  top: 0;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nesw-resize;
+}
+
+.resize-sw {
+  bottom: 0;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nesw-resize;
+}
+
+.resize-se {
+  bottom: 0;
+  right: 0;
+  width: 12px;
+  height: 12px;
+  cursor: nwse-resize;
 }
 
 /* --------------------------------------------------------------------------
@@ -598,6 +917,18 @@ img {
   .dock-item img {
     width: 34px;
     height: 34px;
+  }
+
+  .dock-item.running::before {
+    left: 50%;
+    top: auto;
+    bottom: -3px;
+    transform: translateX(-50%);
+  }
+
+  .dock-item.running.focused::before {
+    width: 14px;
+    height: 4px;
   }
 
   .dock-separator {
