@@ -29,6 +29,27 @@
   }
 
   /**
+   * Formats POSIX numeric permission bits (e.g. 0o755) like `ls -l`: drwxr-xr-x.
+   */
+  function formatPermissions(node) {
+    const typeChar = node.type === "dir" ? "d" : "-";
+    const mode = typeof node.mode === "number" ? node.mode : node.type === "dir" ? 0o755 : 0o644;
+    const triplets = [
+      (mode >> 6) & 7,
+      (mode >> 3) & 7,
+      mode & 7,
+    ];
+    const bits = triplets
+      .map((n) => `${n & 4 ? "r" : "-"}${n & 2 ? "w" : "-"}${n & 1 ? "x" : "-"}`)
+      .join("");
+    return `${typeChar}${bits}`;
+  }
+
+  function defaultMode(type) {
+    return type === "dir" ? 0o755 : 0o644;
+  }
+
+  /**
    * Resolves relative paths, `.`, `..`, `~`, and duplicate slashes.
    */
   function normalizePath(inputPath, cwd = HOME_PATH) {
@@ -101,17 +122,19 @@
       parent: path === "/" ? null : dirname(path),
       name: basename(path),
       type: "dir",
+      mode: 0o755,
       content: "",
       size: 0,
       createdAt: now,
       updatedAt: now,
     });
 
-    const file = (path, content) => ({
+    const file = (path, content, mode = 0o644) => ({
       path,
       parent: dirname(path),
       name: basename(path),
       type: "file",
+      mode,
       content,
       size: byteSize(content),
       createdAt: now,
@@ -145,7 +168,8 @@
       ),
       file(
         `${HOME_PATH}/greet.sh`,
-        '#!/bin/bash\necho "Hello from Ubuntu Web Desktop!"\n'
+        '#!/bin/bash\nNAME="Ubuntu Web"\necho "Hello from $NAME!"\n',
+        0o755
       ),
     ];
   }
@@ -365,6 +389,7 @@
         parent: dirname(abs),
         name: basename(abs),
         type: "file",
+        mode: defaultMode("file"),
         content: text,
         size: byteSize(text),
         createdAt: now,
@@ -418,6 +443,7 @@
             parent: dirname(current),
             name: part,
             type: "dir",
+            mode: defaultMode("dir"),
             content: "",
             size: 0,
             createdAt: now,
@@ -433,6 +459,7 @@
           parent: dirname(abs),
           name: basename(abs),
           type: "dir",
+          mode: defaultMode("dir"),
           content: "",
           size: 0,
           createdAt: now,
@@ -565,6 +592,90 @@
       return move(src.path, destPath, "/");
     }
 
+    async function copy(srcPath, destPath, { cwd = HOME_PATH, recursive = false } = {}) {
+      const src = requireNode(srcPath, cwd);
+      if (src.type === "dir" && !recursive) {
+        throw new FSError("EISDIR", `-r not specified; omitting directory '${srcPath}'`);
+      }
+
+      let targetAbs = normalizePath(destPath, cwd);
+      const existingDest = getNode(targetAbs);
+      if (existingDest && existingDest.type === "dir") {
+        targetAbs = joinPath(targetAbs, src.name);
+      }
+
+      if (targetAbs === src.path) {
+        throw new FSError("EINVAL", `'${srcPath}' and '${destPath}' are the same file`);
+      }
+
+      if (src.type === "dir" && targetAbs.startsWith(`${src.path}/`)) {
+        throw new FSError("EINVAL", `Cannot copy directory '${srcPath}' into itself`);
+      }
+
+      requireParentDir(targetAbs);
+
+      const puts = [];
+      const now = Date.now();
+
+      if (src.type === "dir") {
+        const prefix = `${src.path}/`;
+        const entriesToCopy = [];
+        nodes.forEach((entry) => {
+          if (entry.path === src.path || entry.path.startsWith(prefix)) {
+            entriesToCopy.push(entry);
+          }
+        });
+
+        entriesToCopy.forEach((entry) => {
+          const suffix = entry.path.slice(src.path.length);
+          const nextPath = `${targetAbs}${suffix}`;
+          const cloned = {
+            ...entry,
+            path: nextPath,
+            parent: dirname(nextPath),
+            name: basename(nextPath),
+            createdAt: now,
+            updatedAt: now,
+          };
+          nodes.set(nextPath, cloned);
+          puts.push(cloned);
+        });
+      } else {
+        const existingTarget = getNode(targetAbs);
+        if (existingTarget && existingTarget.type === "dir") {
+          throw new FSError("EISDIR", `Cannot overwrite directory: ${targetAbs}`);
+        }
+        const cloned = {
+          ...src,
+          path: targetAbs,
+          parent: dirname(targetAbs),
+          name: basename(targetAbs),
+          createdAt: now,
+          updatedAt: now,
+        };
+        nodes.set(targetAbs, cloned);
+        puts.push(cloned);
+      }
+
+      await persistChanges(db, { puts });
+      emitChange({ type: "copy", from: src.path, to: targetAbs });
+      return { ...getNode(targetAbs) };
+    }
+
+    async function chmod(path, newMode, cwd = HOME_PATH) {
+      const node = requireNode(path, cwd);
+      const masked = newMode & 0o777;
+      const updated = {
+        ...node,
+        mode: masked,
+        updatedAt: Date.now(),
+      };
+      nodes.set(node.path, updated);
+      await persistChanges(db, { puts: [updated] });
+      emitChange({ type: "chmod", path: node.path, mode: masked });
+      return { ...updated };
+    }
+
     async function reset() {
       const allPaths = Array.from(nodes.keys());
       nodes.clear();
@@ -589,6 +700,8 @@
       mkdir,
       remove,
       move,
+      copy,
+      chmod,
       rename,
       reset,
       path: {
@@ -599,6 +712,7 @@
         formatPrompt: formatPromptPath,
       },
       formatSize,
+      formatPermissions,
     };
   }
 
@@ -607,5 +721,6 @@
     FSError,
     HOME_PATH,
     formatSize,
+    formatPermissions,
   };
 })();

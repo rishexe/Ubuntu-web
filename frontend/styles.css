@@ -831,6 +831,16 @@ img {
   font-weight: 700;
 }
 
+.ls-dir {
+  color: #729fcf;
+  font-weight: 700;
+}
+
+.ls-exec {
+  color: #8ae234;
+  font-weight: 700;
+}
+
 .terminal-input-row {
   display: flex;
   align-items: center;

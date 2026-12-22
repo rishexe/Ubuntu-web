@@ -108,7 +108,8 @@
         ["Base Look", "Ubuntu 24.04 LTS (Noble Numbat)"],
         ["Stack", "Vanilla HTML, CSS, JavaScript"],
         ["Filesystem", storageLabel],
-        ["Terminal", "M4 shared-FS preview (engine in M5–M6)"],
+        ["Terminal", "Pure JS shell (M5 Option C — pluggable)"],
+        ["Compiler", "GCC 14.2 via Godbolt API (M7)"],
       ];
 
       rows.forEach(([key, val]) => {

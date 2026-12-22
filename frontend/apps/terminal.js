@@ -1,23 +1,9 @@
-// Ubuntu Web Desktop — Terminal Interface (Milestones 3 & 4)
-// Connects to the shared IndexedDB filesystem (window.UbuntuFS) for basic
-// file commands so Terminal & Files stay live-synced.
-// Final shell architecture (pipes, redirection, scripting, runtime) is decided in M5–M6.
+// Ubuntu Web Desktop — Terminal Interface (Milestone 6)
+// Connects the terminal UI to the pluggable shell engine (window.UbuntuShell).
+// Features: colored ls output, Tab autocomplete, Up/Down history, Ctrl+L, Ctrl+C.
 
 (function () {
-  const MAX_HISTORY = 100;
-
-  /**
-   * Minimal tokenizer supporting single/double quotes for filenames with spaces.
-   */
-  function tokenize(input) {
-    const tokens = [];
-    const regex = /"([^"]*)"|'([^']*)'|(\S+)/g;
-    let match;
-    while ((match = regex.exec(input)) !== null) {
-      tokens.push(match[1] ?? match[2] ?? match[3]);
-    }
-    return tokens;
-  }
+  const MAX_HISTORY = 200;
 
   function createPromptSpan(cwdText) {
     const prompt = document.createElement("span");
@@ -40,16 +26,22 @@
   }
 
   /**
-   * Builds the Terminal DOM element connected to the shared filesystem.
+   * Builds the Terminal DOM element wired to UbuntuFS + UbuntuShell.
    * @param {{
    *   fs: ReturnType<typeof window.UbuntuFS.createFilesystem>,
-   *   onCommand?: (raw: string, helpers: object) => void
+   *   shell?: ReturnType<typeof window.UbuntuShell.createShell>
    * }} options
    */
-  function createTerminalApp({ fs, onCommand }) {
-    let cwd = fs.HOME_PATH;
+  function createTerminalApp({ fs, shell: providedShell }) {
     const history = [];
     let historyIndex = 0;
+
+    const shell =
+      providedShell ||
+      window.UbuntuShell.createShell({
+        fs,
+        getHistory: () => history.slice(),
+      });
 
     const container = document.createElement("div");
     container.className = "terminal-app";
@@ -62,7 +54,7 @@
     const inputRow = document.createElement("div");
     inputRow.className = "terminal-input-row";
 
-    let inputPrompt = createPromptSpan(fs.path.formatPrompt(cwd));
+    let inputPrompt = createPromptSpan(fs.path.formatPrompt(shell.getCwd()));
     const input = document.createElement("input");
     input.type = "text";
     input.className = "terminal-input";
@@ -75,7 +67,7 @@
     container.append(output, inputRow);
 
     function refreshPrompt() {
-      const next = createPromptSpan(fs.path.formatPrompt(cwd));
+      const next = createPromptSpan(fs.path.formatPrompt(shell.getCwd()));
       inputPrompt.replaceWith(next);
       inputPrompt = next;
     }
@@ -85,10 +77,35 @@
     }
 
     function print(text, className = "") {
+      if (!text) return;
+      const trimmed = text.endsWith("\n") ? text.slice(0, -1) : text;
       const pre = document.createElement("pre");
       pre.className = `term-line ${className}`.trim();
-      pre.textContent = text;
+      pre.textContent = trimmed;
       output.appendChild(pre);
+      scrollToBottom();
+    }
+
+    function printRichLines(richLines) {
+      richLines.forEach((segments) => {
+        const line = document.createElement("pre");
+        line.className = "term-line";
+        if (segments.length === 0) {
+          line.textContent = " ";
+        } else {
+          segments.forEach((seg) => {
+            if (!seg.className) {
+              line.appendChild(document.createTextNode(seg.text));
+            } else {
+              const span = document.createElement("span");
+              span.className = seg.className;
+              span.textContent = seg.text;
+              line.appendChild(span);
+            }
+          });
+        }
+        output.appendChild(line);
+      });
       scrollToBottom();
     }
 
@@ -103,172 +120,17 @@
       output.textContent = "";
     }
 
-    const helpers = {
-      print,
-      clear,
-      getCwd: () => cwd,
-      setCwd(nextCwd) {
-        cwd = nextCwd;
-        refreshPrompt();
-      },
-    };
-
-    async function runSharedFsCommand(rawCommand) {
-      const tokens = tokenize(rawCommand);
-      if (tokens.length === 0) return;
-
-      const [cmd, ...args] = tokens;
-
-      try {
-        switch (cmd) {
-          case "help":
-            print(
-              [
-                "Ubuntu Web Terminal (Milestone 4 — shared IndexedDB filesystem)",
-                "Available basic commands:",
-                "  pwd              Print working directory",
-                "  ls [path]        List files and folders",
-                "  cd [path]        Change directory (supports ~, ., ..)",
-                "  cat <file>       Display file contents",
-                "  mkdir [-p] <dir> Create directory",
-                "  touch <file>     Create empty file or update timestamp",
-                "  rm [-r] <target> Remove file or directory",
-                "  mv <src> <dest>  Move or rename file/directory",
-                "  echo <text>      Print text",
-                "  whoami           Print current user",
-                "  date             Show current date/time",
-                "  clear            Clear terminal (or Ctrl+L)",
-                "",
-                "Pipes, redirection, scripts & advanced commands arrive in Milestones 5–6.",
-              ].join("\n"),
-              "term-output-info"
-            );
-            break;
-
-          case "clear":
-            clear();
-            break;
-
-          case "whoami":
-            print("ubuntu");
-            break;
-
-          case "date":
-            print(new Date().toString());
-            break;
-
-          case "echo":
-            print(args.join(" "));
-            break;
-
-          case "pwd":
-            print(cwd);
-            break;
-
-          case "cd": {
-            const target = args[0] || "~";
-            const abs = fs.path.normalize(target, cwd);
-            const node = fs.stat(abs, "/");
-            if (node.type !== "dir") {
-              print(`cd: ${target}: Not a directory`, "term-output-error");
-              return;
-            }
-            cwd = node.path;
-            refreshPrompt();
-            break;
-          }
-
-          case "ls": {
-            const target = args[0] || cwd;
-            const items = fs.listDir(target, cwd);
-            if (items.length === 0) return;
-            const formatted = items
-              .map((item) => (item.type === "dir" ? `${item.name}/` : item.name))
-              .join("  ");
-            print(formatted);
-            break;
-          }
-
-          case "cat": {
-            if (args.length === 0) {
-              print("cat: missing file operand", "term-output-error");
-              return;
-            }
-            const content = fs.readFile(args[0], cwd);
-            if (content.length > 0) print(content);
-            break;
-          }
-
-          case "mkdir": {
-            const recursive = args.includes("-p");
-            const targets = args.filter((arg) => arg !== "-p");
-            if (targets.length === 0) {
-              print("mkdir: missing operand", "term-output-error");
-              return;
-            }
-            for (const target of targets) {
-              await fs.mkdir(target, { cwd, recursive });
-            }
-            break;
-          }
-
-          case "touch": {
-            if (args.length === 0) {
-              print("touch: missing file operand", "term-output-error");
-              return;
-            }
-            for (const target of args) {
-              await fs.touch(target, cwd);
-            }
-            break;
-          }
-
-          case "rm": {
-            const recursive = args.some((a) => a === "-r" || a === "-rf" || a === "-fr");
-            const targets = args.filter((a) => !a.startsWith("-"));
-            if (targets.length === 0) {
-              print("rm: missing operand", "term-output-error");
-              return;
-            }
-            for (const target of targets) {
-              await fs.remove(target, { cwd, recursive });
-            }
-            break;
-          }
-
-          case "mv": {
-            if (args.length < 2) {
-              print("mv: missing destination file operand", "term-output-error");
-              return;
-            }
-            await fs.move(args[0], args[1], cwd);
-            break;
-          }
-
-          default:
-            print(
-              `${cmd}: command not implemented yet (full shell architecture arrives in M5–M6). Type 'help'.`,
-              "term-output-error"
-            );
-        }
-      } catch (err) {
-        print(`${cmd}: ${err.message}`, "term-output-error");
-      }
-    }
-
-    const commandHandler = onCommand || runSharedFsCommand;
-
     // Welcome banner
     print(
-      `Welcome to Ubuntu Web Desktop (M4 shared filesystem: ${
-        fs.getStorageMode() === "indexeddb" ? "IndexedDB" : "in-memory"
-      })\nType 'help' for available commands. Changes sync live with Files.\n`,
+      `Welcome to Ubuntu Web Desktop 24.04 LTS (${
+        fs.getStorageMode() === "indexeddb" ? "IndexedDB persistent FS" : "in-memory FS"
+      })\nType 'help' for commands, 'man <cmd>' for usage, Tab to autocomplete.\n`,
       "term-output-muted"
     );
 
     async function submitCommand() {
       const raw = input.value;
-      const promptPath = fs.path.formatPrompt(cwd);
+      const promptPath = fs.path.formatPrompt(shell.getCwd());
       printEcho(raw, promptPath);
 
       if (raw.trim()) {
@@ -282,8 +144,20 @@
       input.value = "";
       input.disabled = true;
       try {
-        await commandHandler(raw, helpers);
+        const result = await shell.execute(raw);
+        if (result.clear) clear();
+        if (result.richLines && result.richLines.length > 0) {
+          printRichLines(result.richLines);
+        } else if (result.stdout) {
+          print(result.stdout);
+        }
+        if (result.stderr) {
+          print(result.stderr, "term-output-error");
+        }
+      } catch (err) {
+        print(err.message || "Unexpected shell error", "term-output-error");
       } finally {
+        refreshPrompt();
         input.disabled = false;
         input.focus();
         scrollToBottom();
@@ -294,6 +168,17 @@
       if (event.key === "Enter") {
         event.preventDefault();
         submitCommand();
+        return;
+      }
+
+      if (event.key === "Tab") {
+        event.preventDefault();
+        const { line, suggestions } = shell.autocomplete(input.value);
+        input.value = line;
+        if (suggestions.length > 1) {
+          printEcho(line, fs.path.formatPrompt(shell.getCwd()));
+          print(suggestions.join("  "), "term-output-info");
+        }
         return;
       }
 
@@ -316,18 +201,26 @@
       if (event.ctrlKey && event.key.toLowerCase() === "l") {
         event.preventDefault();
         clear();
+        return;
+      }
+
+      if (event.ctrlKey && event.key.toLowerCase() === "c") {
+        event.preventDefault();
+        printEcho(`${input.value}^C`, fs.path.formatPrompt(shell.getCwd()));
+        input.value = "";
+        scrollToBottom();
       }
     });
 
     // If cwd gets removed from Files, safely drop back to home directory
     const unsubscribe = fs.onChange(() => {
-      if (!fs.exists(cwd, "/")) {
-        cwd = fs.HOME_PATH;
+      if (!fs.exists(shell.getCwd(), "/")) {
+        shell.setCwd(fs.HOME_PATH);
         refreshPrompt();
       }
     });
 
-    app_cleanup(container, unsubscribe);
+    container._onWindowClose = unsubscribe;
 
     container.addEventListener("click", () => {
       const selection = window.getSelection();
@@ -338,10 +231,6 @@
     requestAnimationFrame(() => input.focus());
 
     return container;
-  }
-
-  function app_cleanup(el, fn) {
-    el._onWindowClose = fn;
   }
 
   window.UbuntuApps = window.UbuntuApps || {};
