@@ -841,6 +841,11 @@ img {
   font-weight: 700;
 }
 
+.grep-match {
+  color: #ff6b6b;
+  font-weight: 700;
+}
+
 .terminal-input-row {
   display: flex;
   align-items: center;

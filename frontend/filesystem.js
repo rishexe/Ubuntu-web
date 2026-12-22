@@ -9,6 +9,13 @@
   const HOME_PATH = "/home/ubuntu";
   const PROTECTED_PATHS = new Set(["/", "/home", HOME_PATH]);
   const textEncoder = new TextEncoder();
+  let nextInodeGlobal = 100001;
+
+  function allocateInode() {
+    const id = nextInodeGlobal;
+    nextInodeGlobal += 1;
+    return id;
+  }
 
   class FSError extends Error {
     constructor(code, message) {
@@ -122,6 +129,7 @@
       parent: path === "/" ? null : dirname(path),
       name: basename(path),
       type: "dir",
+      inode: allocateInode(),
       mode: 0o755,
       content: "",
       size: 0,
@@ -134,6 +142,7 @@
       parent: dirname(path),
       name: basename(path),
       type: "file",
+      inode: allocateInode(),
       mode,
       content,
       size: byteSize(content),
@@ -246,6 +255,20 @@
     let db = null;
     let storageMode = "memory";
     let initPromise = null;
+    let umask = 0o022;
+
+    function getNewMode(type) {
+      const base = type === "dir" ? 0o777 : 0o666;
+      return base & ~umask;
+    }
+
+    function ensureInode(node) {
+      if (typeof node.inode === "number") {
+        if (node.inode >= nextInodeGlobal) nextInodeGlobal = node.inode + 1;
+        return node;
+      }
+      return { ...node, inode: allocateInode() };
+    }
 
     function emitChange(event) {
       listeners.forEach((fn) => {
@@ -280,7 +303,15 @@
         }
 
         if (records.length > 0) {
-          records.forEach((node) => nodes.set(node.path, node));
+          const backfilled = [];
+          records.forEach((rawNode) => {
+            const node = ensureInode(rawNode);
+            if (node !== rawNode) backfilled.push(node);
+            nodes.set(node.path, node);
+          });
+          if (backfilled.length > 0) {
+            await persistChanges(db, { puts: backfilled });
+          }
         } else {
           const seed = createSeedNodes();
           seed.forEach((node) => nodes.set(node.path, node));
@@ -350,7 +381,9 @@
     }
 
     function readFile(path, cwd = HOME_PATH) {
-      const node = requireNode(path, cwd);
+      const abs = normalizePath(path, cwd);
+      if (abs === "/dev/null") return "";
+      const node = requireNode(abs, "/");
       if (node.type !== "file") {
         throw new FSError("EISDIR", `Is a directory: ${path}`);
       }
@@ -359,6 +392,20 @@
 
     async function writeFile(path, content, cwd = HOME_PATH) {
       const abs = normalizePath(path, cwd);
+      if (abs === "/dev/null") {
+        return {
+          path: "/dev/null",
+          parent: "/dev",
+          name: "null",
+          type: "file",
+          inode: 0,
+          mode: 0o666,
+          content: "",
+          size: 0,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        };
+      }
       if (abs === "/") {
         throw new FSError("EISDIR", "Cannot write to root directory.");
       }
@@ -389,7 +436,8 @@
         parent: dirname(abs),
         name: basename(abs),
         type: "file",
-        mode: defaultMode("file"),
+        inode: allocateInode(),
+        mode: getNewMode("file"),
         content: text,
         size: byteSize(text),
         createdAt: now,
@@ -443,7 +491,8 @@
             parent: dirname(current),
             name: part,
             type: "dir",
-            mode: defaultMode("dir"),
+            inode: allocateInode(),
+            mode: getNewMode("dir"),
             content: "",
             size: 0,
             createdAt: now,
@@ -459,7 +508,8 @@
           parent: dirname(abs),
           name: basename(abs),
           type: "dir",
-          mode: defaultMode("dir"),
+          inode: allocateInode(),
+          mode: getNewMode("dir"),
           content: "",
           size: 0,
           createdAt: now,
@@ -634,6 +684,7 @@
             path: nextPath,
             parent: dirname(nextPath),
             name: basename(nextPath),
+            inode: allocateInode(),
             createdAt: now,
             updatedAt: now,
           };
@@ -650,6 +701,7 @@
           path: targetAbs,
           parent: dirname(targetAbs),
           name: basename(targetAbs),
+          inode: existingTarget ? existingTarget.inode : allocateInode(),
           createdAt: now,
           updatedAt: now,
         };
@@ -691,6 +743,10 @@
       init,
       onChange,
       getStorageMode: () => storageMode,
+      getUmask: () => umask,
+      setUmask(nextMask) {
+        umask = nextMask & 0o777;
+      },
       exists,
       stat,
       listDir,

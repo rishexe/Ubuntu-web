@@ -46,9 +46,23 @@
         continue;
       }
 
-      // Multi-char operators
+      // Multi-char redirection / chaining operators
+      const four = input.slice(i, i + 4);
+      if (four === "2>&1") {
+        tokens.push({ type: "op", value: "2>&1" });
+        i += 4;
+        continue;
+      }
+
+      const three = input.slice(i, i + 3);
+      if (three === "2>>" || three === "1>>") {
+        tokens.push({ type: "op", value: three });
+        i += 3;
+        continue;
+      }
+
       const two = input.slice(i, i + 2);
-      if (two === "&&" || two === "||" || two === ">>") {
+      if (two === "&&" || two === "||" || two === ">>" || two === "2>" || two === "1>" || two === "<<") {
         tokens.push({ type: "op", value: two });
         i += 2;
         continue;
@@ -77,6 +91,44 @@
         if (c === " " || c === "\t" || c === "\r" || c === "\n") break;
         if (c === "|" || c === ";" || c === ">" || c === "<") break;
         if (c === "&" && input[i + 1] === "&") break;
+        if ((c === "2" || c === "1") && input[i + 1] === ">" && parts.length === 0 && currentText === "") break;
+
+        if (c === "$" && input.slice(i, i + 3) === "$((") {
+          flush(currentMode);
+          let depth = 0;
+          let expr = "";
+          while (i < len) {
+            if (input.slice(i, i + 2) === "((") {
+              depth += 2;
+              expr += "((";
+              i += 2;
+              continue;
+            }
+            if (input[i] === "(") {
+              depth += 1;
+              expr += "(";
+              i += 1;
+              continue;
+            }
+            if (input.slice(i, i + 2) === "))" && depth === 2) {
+              expr += "))";
+              i += 2;
+              depth = 0;
+              break;
+            }
+            if (input[i] === ")") {
+              depth -= 1;
+              expr += ")";
+              i += 1;
+              if (depth === 0) break;
+              continue;
+            }
+            expr += input[i];
+            i += 1;
+          }
+          parts.push({ mode: "double", text: expr });
+          continue;
+        }
 
         if (c === "'") {
           flush(currentMode);
@@ -132,14 +184,164 @@
     return tokens;
   }
 
-  function expandVars(text, getVar) {
-    return text.replace(/\$\{([A-Za-z_?][A-Za-z0-9_]*)\}|\$([A-Za-z_?][A-Za-z0-9_]*)/g, (_, braced, plain) => {
-      const name = braced || plain;
-      return getVar(name) ?? "";
+  /**
+   * Safe recursive-descent evaluator for Bash `$(( ... ))` integer arithmetic.
+   * Supports +, -, *, /, %, unary +/-, parentheses, and variables (no eval).
+   */
+  function evalArithmetic(expr, getVar) {
+    const replaced = String(expr).replace(/\$?([A-Za-z_][A-Za-z0-9_]*)/g, (_, name) => {
+      const val = getVar(name);
+      return Number.isFinite(Number(val)) && val !== "" ? String(Math.trunc(Number(val))) : "0";
+    });
+
+    const tokens = replaced.match(/\d+|<=|>=|==|!=|&&|\|\||[+\-*/%()<>]/g) || [];
+    let pos = 0;
+
+    function peek() { return tokens[pos]; }
+    function consume() { return tokens[pos++]; }
+
+    function parsePrimary() {
+      const tok = peek();
+      if (tok === "(") {
+        consume();
+        const v = parseOr();
+        if (peek() === ")") consume();
+        return v;
+      }
+      if (tok === "+") { consume(); return parsePrimary(); }
+      if (tok === "-") { consume(); return -parsePrimary(); }
+      if (tok !== undefined && /^\d+$/.test(tok)) {
+        consume();
+        return parseInt(tok, 10);
+      }
+      return 0;
+    }
+
+    function parseMul() {
+      let left = parsePrimary();
+      while (peek() === "*" || peek() === "/" || peek() === "%") {
+        const op = consume();
+        const right = parsePrimary();
+        if (op === "*") left *= right;
+        else if (op === "/") left = right === 0 ? 0 : Math.trunc(left / right);
+        else left = right === 0 ? 0 : left % right;
+      }
+      return left;
+    }
+
+    function parseAdd() {
+      let left = parseMul();
+      while (peek() === "+" || peek() === "-") {
+        const op = consume();
+        const right = parseMul();
+        left = op === "+" ? left + right : left - right;
+      }
+      return left;
+    }
+
+    function parseCmp() {
+      let left = parseAdd();
+      while (["<", "<=", ">", ">=", "==", "!="].includes(peek())) {
+        const op = consume();
+        const right = parseAdd();
+        if (op === "<") left = left < right ? 1 : 0;
+        else if (op === "<=") left = left <= right ? 1 : 0;
+        else if (op === ">") left = left > right ? 1 : 0;
+        else if (op === ">=") left = left >= right ? 1 : 0;
+        else if (op === "==") left = left === right ? 1 : 0;
+        else if (op === "!=") left = left !== right ? 1 : 0;
+      }
+      return left;
+    }
+
+    function parseAnd() {
+      let left = parseCmp();
+      while (peek() === "&&") {
+        consume();
+        const right = parseCmp();
+        left = left && right ? 1 : 0;
+      }
+      return left;
+    }
+
+    function parseOr() {
+      let left = parseAnd();
+      while (peek() === "||") {
+        consume();
+        const right = parseAnd();
+        left = left || right ? 1 : 0;
+      }
+      return left;
+    }
+
+    return parseOr();
+  }
+
+  /**
+   * Formats simple Bash `printf` templates (%s, %d, %f, %.Nf, width, escapes).
+   */
+  function runPrintf(format, args) {
+    let argIdx = 0;
+    const fmt = decodeEscapeSequences(String(format ?? ""));
+    return fmt.replace(/%%|%(-?)(\d*)(?:\.(\d+))?([sdf])/g, (match, leftAlign, widthStr, precStr, spec) => {
+      if (match === "%%") return "%";
+      const raw = args[argIdx++] ?? "";
+      let out = "";
+      if (spec === "s") {
+        out = String(raw);
+        if (precStr !== undefined) out = out.slice(0, parseInt(precStr, 10));
+      } else if (spec === "d") {
+        out = String(parseInt(raw, 10) || 0);
+      } else if (spec === "f") {
+        const num = parseFloat(raw) || 0;
+        const prec = precStr !== undefined ? parseInt(precStr, 10) : 6;
+        out = num.toFixed(prec);
+      }
+      const width = widthStr ? parseInt(widthStr, 10) : 0;
+      if (out.length < width) {
+        const pad = " ".repeat(width - out.length);
+        out = leftAlign ? out + pad : pad + out;
+      }
+      return out;
     });
   }
 
-  function expandWordParts(parts, getVar, fs, cwd) {
+  function expandVars(text, getVar, getArray = () => null) {
+    // 1. Arithmetic expansion: $(( ... ))
+    let out = String(text).replace(/\$\(\(([^)]*)\)\)/g, (_, expr) =>
+      String(evalArithmetic(expr, getVar))
+    );
+
+    // 2. Braced array & variable expansions: ${arr[...]}, ${#arr[@]}, ${!arr[@]}, ${arr[@]:start:len}, ${VAR}
+    out = out.replace(/\$\{([#!])?([A-Za-z_][A-Za-z0-9_]*)(?:\[([^\]]+)\])?(?::(\d+)(?::(\d+))?)?\}/g, (match, prefix, name, idxSpec, sliceStart, sliceLen) => {
+      const arr = getArray(name);
+      if (idxSpec !== undefined && arr) {
+        if (idxSpec === "@" || idxSpec === "*") {
+          if (prefix === "#") return String(arr.filter((v) => v !== undefined).length);
+          if (prefix === "!") return arr.map((v, i) => (v !== undefined ? i : null)).filter((x) => x !== null).join(" ");
+          let vals = arr.filter((v) => v !== undefined);
+          if (sliceStart !== undefined) {
+            const st = parseInt(sliceStart, 10);
+            vals = sliceLen !== undefined ? vals.slice(st, st + parseInt(sliceLen, 10)) : vals.slice(st);
+          }
+          return vals.join(" ");
+        }
+        const idx = evalArithmetic(idxSpec, getVar);
+        const item = arr[idx] ?? "";
+        return prefix === "#" ? String(item.length) : String(item);
+      }
+      if (prefix === "#") return String((getVar(name) ?? "").length);
+      return getVar(name) ?? "";
+    });
+
+    // 3. Plain $VAR, $?, $$, $!, $#, $@, $0..$9
+    out = out.replace(/\$([A-Za-z_?!#@*0-9][A-Za-z0-9_]*|\d)/g, (_, name) => {
+      return getVar(name) ?? "";
+    });
+    return out;
+  }
+
+  function expandWordParts(parts, getVar, fs, cwd, getArray) {
     let value = "";
     let hasUnquotedGlob = false;
 
@@ -147,10 +349,10 @@
       if (part.mode === "single") {
         value += part.text;
       } else if (part.mode === "double") {
-        value += expandVars(part.text, getVar);
+        value += expandVars(part.text, getVar, getArray);
       } else {
-        const expanded = expandVars(part.text, getVar);
-        if (expanded.includes("*") || expanded.includes("?")) {
+        const expanded = expandVars(part.text, getVar, getArray);
+        if (expanded.includes("*") || expanded.includes("?") || /\[[^\]]+\]/.test(expanded)) {
           hasUnquotedGlob = true;
         }
         value += expanded;
@@ -161,12 +363,39 @@
     return expandGlob(value, fs, cwd);
   }
 
+  function globToRegex(pattern) {
+    let re = "^";
+    for (let i = 0; i < pattern.length; i += 1) {
+      const ch = pattern[i];
+      if (ch === "*") {
+        re += ".*";
+      } else if (ch === "?") {
+        re += ".";
+      } else if (ch === "[") {
+        const close = pattern.indexOf("]", i + 1);
+        if (close === -1) {
+          re += "\\[";
+        } else {
+          let cls = pattern.slice(i + 1, close);
+          if (cls.startsWith("!")) cls = `^${cls.slice(1)}`;
+          re += `[${cls}]`;
+          i = close;
+        }
+      } else if (".+^${}()|\\".includes(ch)) {
+        re += `\\${ch}`;
+      } else {
+        re += ch;
+      }
+    }
+    return new RegExp(`${re}$`);
+  }
+
   function expandGlob(pattern, fs, cwd) {
     const slashIdx = pattern.lastIndexOf("/");
     const dirPart = slashIdx === -1 ? "" : pattern.slice(0, slashIdx) || "/";
     const namePattern = slashIdx === -1 ? pattern : pattern.slice(slashIdx + 1);
 
-    if (!namePattern.includes("*") && !namePattern.includes("?")) {
+    if (!namePattern.includes("*") && !namePattern.includes("?") && !/\[[^\]]+\]/.test(namePattern)) {
       return [pattern];
     }
 
@@ -177,14 +406,7 @@
       return [pattern];
     }
 
-    const regexStr =
-      "^" +
-      namePattern
-        .replace(/[.+^${}()|[\]\\]/g, "\\$&")
-        .replace(/\*/g, ".*")
-        .replace(/\?/g, ".") +
-      "$";
-    const regex = new RegExp(regexStr);
+    const regex = globToRegex(namePattern);
 
     const matches = entries
       .filter((entry) => {
@@ -231,7 +453,18 @@
         } else if (tok.value === ";" || tok.value === "&&" || tok.value === "||") {
           finishPipeline();
           currentOp = tok.value === ";" ? null : tok.value;
-        } else if (tok.value === ">" || tok.value === ">>" || tok.value === "<") {
+        } else if (tok.value === "2>&1") {
+          currentCmd.redirects.push({ type: "2>&1" });
+        } else if (
+          tok.value === ">" ||
+          tok.value === ">>" ||
+          tok.value === "1>" ||
+          tok.value === "1>>" ||
+          tok.value === "2>" ||
+          tok.value === "2>>" ||
+          tok.value === "<" ||
+          tok.value === "<<"
+        ) {
           const next = tokens[i + 1];
           if (!next || next.type !== "word") {
             throw new Error(`syntax error near unexpected token '${tok.value}'`);
@@ -346,6 +579,353 @@
     const nb = b.name.replace(/^\.+/, "").toLowerCase();
     if (na !== nb) return na.localeCompare(nb);
     return a.name.localeCompare(b.name);
+  }
+
+  // --------------------------------------------------------------------------
+  // Wave 1 helpers: sed, awk, find size/mtime, umask symbolic
+  // --------------------------------------------------------------------------
+  function formatUmaskSymbolic(mask) {
+    const perms = 0o777 & ~mask;
+    const fmt = (n) => `${n & 4 ? "r" : ""}${n & 2 ? "w" : ""}${n & 1 ? "x" : ""}`;
+    return `u=${fmt((perms >> 6) & 7)},g=${fmt((perms >> 3) & 7)},o=${fmt(perms & 7)}`;
+  }
+
+  function parseFindSize(spec) {
+    const m = String(spec || "").match(/^([+-]?)(\d+)([ckMGb]?)$/);
+    if (!m) return null;
+    const sign = m[1];
+    const num = parseInt(m[2], 10);
+    const unit = m[3] || "b";
+    const mult =
+      unit === "c" ? 1 :
+      unit === "k" ? 1024 :
+      unit === "M" ? 1024 * 1024 :
+      unit === "G" ? 1024 * 1024 * 1024 :
+      512;
+    const bytes = num * mult;
+    return (nodeSize) => {
+      if (sign === "+") return nodeSize > bytes;
+      if (sign === "-") return nodeSize < bytes;
+      return nodeSize === bytes;
+    };
+  }
+
+  function parseFindMtime(spec) {
+    const m = String(spec || "").match(/^([+-]?)(\d+)$/);
+    if (!m) return null;
+    const sign = m[1];
+    const days = parseInt(m[2], 10);
+    const dayMs = 86400000;
+    return (updatedAt) => {
+      const ageDays = (Date.now() - (updatedAt || Date.now())) / dayMs;
+      if (sign === "+") return ageDays > days;
+      if (sign === "-") return ageDays < days;
+      return Math.floor(ageDays) === days;
+    };
+  }
+
+  function parseSedExpression(expr) {
+    const s = expr.trim();
+    // Substitution with optional address: [addr]s<delim>pat<delim>rep<delim>[flags]
+    const subMatch = s.match(/^(?:(\d+|\$)(?:,(\d+|\$))?)?s(.)([\s\S]*)$/);
+    if (subMatch && subMatch[3]) {
+      const delim = subMatch[3];
+      const rest = subMatch[4];
+      const parts = [];
+      let cur = "";
+      for (let i = 0; i < rest.length; i += 1) {
+        if (rest[i] === "\\" && rest[i + 1] === delim) {
+          cur += delim;
+          i += 1;
+        } else if (rest[i] === delim && parts.length < 2) {
+          parts.push(cur);
+          cur = "";
+        } else {
+          cur += rest[i];
+        }
+      }
+      parts.push(cur);
+      if (parts.length >= 2) {
+        return {
+          type: "sub",
+          start: subMatch[1] || null,
+          end: subMatch[2] || subMatch[1] || null,
+          pattern: parts[0],
+          replacement: parts[1],
+          flags: parts[2] || "",
+        };
+      }
+    }
+
+    const cmdMatch = s.match(/^(?:(\d+|\$)(?:,(\d+|\$))?)?([dp])$/);
+    if (cmdMatch) {
+      return {
+        type: cmdMatch[3],
+        start: cmdMatch[1] || null,
+        end: cmdMatch[2] || cmdMatch[1] || null,
+      };
+    }
+
+    throw new Error(`invalid command: '${expr}'`);
+  }
+
+  function runSedExpressions(inputText, expressions, suppressPrint) {
+    const lines = splitLinesKeepContent(inputText);
+    const parsed = expressions.map(parseSedExpression);
+    const total = lines.length;
+    const output = [];
+
+    function inRange(cmd, lineNum) {
+      if (!cmd.start) return true;
+      const startNum = cmd.start === "$" ? total : parseInt(cmd.start, 10);
+      const endNum = cmd.end === "$" ? total : parseInt(cmd.end, 10);
+      return lineNum >= startNum && lineNum <= endNum;
+    }
+
+    for (let i = 0; i < lines.length; i += 1) {
+      let line = lines[i];
+      const lineNum = i + 1;
+      let deleted = false;
+      let printedExplicit = false;
+
+      for (const cmd of parsed) {
+        if (!inRange(cmd, lineNum)) continue;
+        if (cmd.type === "d") {
+          deleted = true;
+          break;
+        }
+        if (cmd.type === "p") {
+          output.push(line);
+          printedExplicit = true;
+        }
+        if (cmd.type === "sub") {
+          const isGlobal = cmd.flags.includes("g");
+          const isCase = cmd.flags.includes("i");
+          const reFlags = `${isGlobal ? "g" : ""}${isCase ? "i" : ""}`;
+          const re = new RegExp(breToJsRegex(cmd.pattern), reFlags);
+          line = line.replace(re, cmd.replacement);
+          if (cmd.flags.includes("p")) {
+            output.push(line);
+            printedExplicit = true;
+          }
+        }
+      }
+
+      if (!deleted && !suppressPrint) {
+        output.push(line);
+      }
+    }
+
+    return output.length ? `${output.join("\n")}\n` : "";
+  }
+
+  function splitAwkProgram(program) {
+    const rules = [];
+    let i = 0;
+    const len = program.length;
+
+    while (i < len) {
+      while (i < len && /[\s;]/.test(program[i])) i += 1;
+      if (i >= len) break;
+
+      let pattern = "";
+      let body = "";
+
+      if (program[i] === "{") {
+        pattern = "";
+      } else {
+        while (i < len && program[i] !== "{") {
+          pattern += program[i];
+          i += 1;
+        }
+        pattern = pattern.trim();
+      }
+
+      if (program[i] === "{") {
+        let depth = 0;
+        i += 1;
+        while (i < len) {
+          if (program[i] === "{") depth += 1;
+          else if (program[i] === "}") {
+            if (depth === 0) {
+              i += 1;
+              break;
+            }
+            depth -= 1;
+          }
+          body += program[i];
+          i += 1;
+        }
+      } else {
+        body = "print $0";
+      }
+
+      rules.push({ pattern, body: body.trim() });
+    }
+    return rules;
+  }
+
+  function runAwkProgram(inputText, program, initialFs) {
+    const rules = splitAwkProgram(program);
+    const vars = {};
+    let fsSep = initialFs;
+    let output = "";
+
+    function resolveExpr(expr, fields, nr, nf) {
+      const e = expr.trim();
+      if (!e) return "";
+      if ((e.startsWith('"') && e.endsWith('"')) || (e.startsWith("'") && e.endsWith("'"))) {
+        return decodeEscapeSequences(e.slice(1, -1));
+      }
+      if (e === "$0") return fields[0] ?? "";
+      if (e === "NR") return nr;
+      if (e === "NF") return nf;
+      if (e === "FS") return fsSep ?? " ";
+      const fieldMatch = e.match(/^\$(\d+)$/);
+      if (fieldMatch) {
+        const idx = parseInt(fieldMatch[1], 10);
+        return fields[idx] ?? "";
+      }
+      if (/^-?\d+(\.\d+)?$/.test(e)) return Number(e);
+      if (Object.prototype.hasOwnProperty.call(vars, e)) return vars[e];
+
+      // Simple binary arithmetic: a + b, a - b, a * b, a / b, a % b
+      const arith = e.match(/^(.+?)\s*([+\-*/%])\s*(.+)$/);
+      if (arith) {
+        const a = Number(resolveExpr(arith[1], fields, nr, nf)) || 0;
+        const b = Number(resolveExpr(arith[3], fields, nr, nf)) || 0;
+        switch (arith[2]) {
+          case "+": return a + b;
+          case "-": return a - b;
+          case "*": return a * b;
+          case "/": return b === 0 ? 0 : a / b;
+          case "%": return b === 0 ? 0 : a % b;
+        }
+      }
+      return e;
+    }
+
+    function evalCondition(pattern, fields, nr, nf) {
+      if (!pattern) return true;
+      if (pattern === "BEGIN" || pattern === "END") return false;
+      if (pattern.startsWith("/") && pattern.endsWith("/") && pattern.length > 1) {
+        return new RegExp(pattern.slice(1, -1)).test(fields[0]);
+      }
+      const cmp = pattern.match(/^(.+?)\s*(==|!=|>=|<=|>|<)\s*(.+)$/);
+      if (cmp) {
+        const lv = resolveExpr(cmp[1], fields, nr, nf);
+        const rv = resolveExpr(cmp[3], fields, nr, nf);
+        const bothNum = lv !== "" && rv !== "" && !Number.isNaN(Number(lv)) && !Number.isNaN(Number(rv));
+        const a = bothNum ? Number(lv) : String(lv);
+        const b = bothNum ? Number(rv) : String(rv);
+        switch (cmp[2]) {
+          case "==": return a === b;
+          case "!=": return a !== b;
+          case ">": return a > b;
+          case "<": return a < b;
+          case ">=": return a >= b;
+          case "<=": return a <= b;
+        }
+      }
+      const val = resolveExpr(pattern, fields, nr, nf);
+      return Boolean(val && val !== "0");
+    }
+
+    function splitPrintArgs(argStr) {
+      const args = [];
+      let cur = "";
+      let inQuote = null;
+      for (let i = 0; i < argStr.length; i += 1) {
+        const c = argStr[i];
+        if (inQuote) {
+          cur += c;
+          if (c === inQuote) inQuote = null;
+        } else if (c === '"' || c === "'") {
+          inQuote = c;
+          cur += c;
+        } else if (c === ",") {
+          args.push(cur.trim());
+          cur = "";
+        } else {
+          cur += c;
+        }
+      }
+      if (cur.trim()) args.push(cur.trim());
+      return args;
+    }
+
+    function execBody(body, fields, nr, nf) {
+      const stmts = body.split(";").map((s) => s.trim()).filter(Boolean);
+      for (const stmt of stmts) {
+        if (stmt === "print") {
+          output += `${fields[0] ?? ""}\n`;
+          continue;
+        }
+        if (stmt.startsWith("print ")) {
+          const rawArgs = stmt.slice(6).trim();
+          const parts = splitPrintArgs(rawArgs).map((a) => String(resolveExpr(a, fields, nr, nf)));
+          output += `${parts.join(" ")}\n`;
+          continue;
+        }
+        const inc = stmt.match(/^([A-Za-z_][A-Za-z0-9_]*)\+\+$/);
+        if (inc) {
+          vars[inc[1]] = (Number(vars[inc[1]]) || 0) + 1;
+          continue;
+        }
+        const dec = stmt.match(/^([A-Za-z_][A-Za-z0-9_]*)--$/);
+        if (dec) {
+          vars[dec[1]] = (Number(vars[dec[1]]) || 0) - 1;
+          continue;
+        }
+        const comp = stmt.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*(\+=|-=|\*=|\/=)\s*(.+)$/);
+        if (comp) {
+          const cur = Number(vars[comp[1]]) || 0;
+          const rhs = Number(resolveExpr(comp[3], fields, nr, nf)) || 0;
+          if (comp[2] === "+=") vars[comp[1]] = cur + rhs;
+          else if (comp[2] === "-=") vars[comp[1]] = cur - rhs;
+          else if (comp[2] === "*=") vars[comp[1]] = cur * rhs;
+          else if (comp[2] === "/=") vars[comp[1]] = rhs === 0 ? 0 : cur / rhs;
+          continue;
+        }
+        const assign = stmt.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.+)$/);
+        if (assign) {
+          const val = resolveExpr(assign[2], fields, nr, nf);
+          if (assign[1] === "FS") fsSep = String(val);
+          else vars[assign[1]] = val;
+        }
+      }
+    }
+
+    // BEGIN rules
+    rules
+      .filter((r) => r.pattern === "BEGIN")
+      .forEach((r) => execBody(r.body, [""], 0, 0));
+
+    // Per-line rules
+    const lines = splitLinesKeepContent(inputText);
+    const bodyRules = rules.filter((r) => r.pattern !== "BEGIN" && r.pattern !== "END");
+    lines.forEach((line, idx) => {
+      const nr = idx + 1;
+      const splitParts =
+        fsSep === null
+          ? (line.trim() ? line.trim().split(/\s+/) : [])
+          : line.split(fsSep);
+      const fields = [line, ...splitParts];
+      const nf = splitParts.length;
+
+      bodyRules.forEach((r) => {
+        if (evalCondition(r.pattern, fields, nr, nf)) {
+          execBody(r.body, fields, nr, nf);
+        }
+      });
+    });
+
+    // END rules
+    rules
+      .filter((r) => r.pattern === "END")
+      .forEach((r) => execBody(r.body, [""], lines.length, 0));
+
+    return output;
   }
 
   function decodeEscapeSequences(text) {
@@ -471,10 +1051,18 @@
       if (op === "-e") return fs.exists(val, cwd);
       if (op === "-f") return fs.exists(val, cwd) && fs.stat(val, cwd).type === "file";
       if (op === "-d") return fs.exists(val, cwd) && fs.stat(val, cwd).type === "dir";
+      if (op === "-s") return fs.exists(val, cwd) && (fs.stat(val, cwd).size || 0) > 0;
+      if (op === "-r") {
+        if (!fs.exists(val, cwd)) return false;
+        return ((fs.stat(val, cwd).mode ?? 0o644) & 0o400) !== 0;
+      }
+      if (op === "-w") {
+        if (!fs.exists(val, cwd)) return false;
+        return ((fs.stat(val, cwd).mode ?? 0o644) & 0o200) !== 0;
+      }
       if (op === "-x") {
         if (!fs.exists(val, cwd)) return false;
-        const n = fs.stat(val, cwd);
-        return (n.mode & 0o111) !== 0;
+        return ((fs.stat(val, cwd).mode ?? 0o644) & 0o111) !== 0;
       }
       return Boolean(val);
     }
@@ -501,7 +1089,7 @@
   // --------------------------------------------------------------------------
   const COMMAND_HELP = {
     pwd: "pwd — Print current working directory.",
-    ls: "ls [-laFRhp1r] [path...] — List directory contents (GNU format).",
+    ls: "ls [-laFRhptir1d] [path...] — List directory contents (GNU format).",
     cd: "cd [dir|~|-] — Change directory.",
     tree: "tree [-a] [-L depth] [dir] — Display directory tree.",
     mkdir: "mkdir [-p] <dir...> — Create directories.",
@@ -511,15 +1099,27 @@
     cp: "cp [-r] <src> <dest> — Copy files or directories.",
     mv: "mv <src> <dest> — Move or rename files/directories.",
     cat: "cat [-n] [file...] — Concatenate and print files (or stdin).",
+    more: "more [file...] — Display file content page-friendly.",
     file: "file <path...> — Determine file type.",
+    stat: "stat <path...> — Display detailed file/inode metadata.",
+    umask: "umask [-S] [octal] — View or set file creation mask.",
+    find: "find [path] [-name pat] [-iname pat] [-type f|d] [-empty] [-size N] [-mtime N] [-delete] [-exec cmd {} \\;]",
+    which: "which <cmd...> — Show command path.",
+    whereis: "whereis <cmd...> — Locate command binary path.",
+    type: "type [-a] <cmd...> — Show how a command is interpreted.",
+    command: "command -v <cmd> — Check if a command exists.",
     echo: "echo [-n] [-e] [text...] — Display text.",
-    grep: "grep [-Einvclwr] <pattern> [file...] — Filter matching lines (BRE default, -E for extended).",
+    grep: "grep [-Einvclwor] [--color=auto] <pattern> [file...] — Filter matching lines.",
+    sed: "sed [-n] [-i] [-e expr] <expr> [file...] — Stream editor (s///, d, p).",
+    awk: "awk [-F sep] '<program>' [file...] — Field/pattern processing (BEGIN, END, NR, NF, $0..).",
     sort: "sort [-rnuf] [file...] — Sort lines of text.",
+    uniq: "uniq [-cdui] [file...] — Filter or count adjacent duplicate lines.",
     wc: "wc [-lwc] [file...] — Count lines, words, and bytes (GNU aligned + total).",
     head: "head [-n count] [file...] — Output first lines (default 10).",
     tail: "tail [-n count] [file...] — Output last lines (default 10).",
     cut: "cut -d <delim> -f <list> | -c <list> [file...] — Cut fields or chars.",
-    tr: "tr [-d] <set1> [set2] — Translate or delete characters from stdin.",
+    tr: "tr [-ds] <set1> [set2] — Translate, delete, or squeeze characters from stdin.",
+    tee: "tee [-a] [file...] — Read stdin, write to stdout and files.",
     chmod: "chmod <mode> <path...> — Change permissions (e.g. 755, +x, u-w).",
     whoami: "whoami — Print current user name.",
     uname: "uname [-asnrm] — Print system info (simulated Ubuntu 24.04 metadata).",
@@ -532,6 +1132,11 @@
     env: "env — Print environment variables.",
     alias: "alias [name='value'] — Define or list command aliases.",
     unalias: "unalias <name> — Remove a command alias.",
+    printf: "printf <fmt> [args...] — Format and print data (%s, %d, %f).",
+    read: "read <var> — Read one line from stdin into a variable.",
+    test: "test <expr> / [ <expr> ] — Evaluate conditional expression.",
+    set: "set -e|+e — Toggle shell options (exit on error).",
+    trap: "trap '<cmd>' <SIG...> — Register signal/EXIT handler.",
     history: "history — Show command history for this session.",
     bash: "bash <script.sh> [args...] — Run basic Bash script (if/for/while/vars).",
     gcc: "gcc [flags] <file.c> [-o out] — Compile C via Godbolt GCC 14.2 API (creates ./a.out or -o file).",
@@ -566,6 +1171,13 @@
       la: "ls -a",
     };
 
+    const arrays = {};
+    const functions = {};
+    let shellPid = 1024;
+    let lastBgPid = "";
+    let setExitOnError = false;
+    const traps = {};
+
     // Simulated session process table (exact GNU `ps` stdout; simulation documented in help/man)
     let simProcesses = [
       { pid: 1024, tty: "pts/0", time: "00:00:00", cmd: "bash" },
@@ -573,9 +1185,17 @@
 
     function getVar(name, localVars = {}) {
       if (name === "?") return String(lastExitCode);
+      if (name === "$") return String(shellPid);
+      if (name === "!") return String(lastBgPid);
       if (Object.prototype.hasOwnProperty.call(localVars, name)) return localVars[name];
       if (Object.prototype.hasOwnProperty.call(env, name)) return env[name];
       return "";
+    }
+
+    function getArray(name, localArrays = {}) {
+      if (Object.prototype.hasOwnProperty.call(localArrays, name)) return localArrays[name];
+      if (Object.prototype.hasOwnProperty.call(arrays, name)) return arrays[name];
+      return null;
     }
 
     function setCwd(nextCwd) {
@@ -649,6 +1269,11 @@
         stderr: stderr.endsWith("\n") ? stderr : `${stderr}\n`,
         exitCode,
       });
+
+      // Call user-defined Bash function if registered
+      if (Object.prototype.hasOwnProperty.call(functions, cmd)) {
+        return await runScript(functions[cmd], args, tempVars, depth + 1);
+      }
 
       // Execute `./script.sh` or compiled `./a.out` binary if executable
       if (cmd.startsWith("./") || cmd.startsWith("/") || cmd.startsWith("~/")) {
@@ -812,9 +1437,50 @@
 
           case "unset": {
             args.forEach((name) => {
-              delete env[name];
+              const arrMatch = name.match(/^([A-Za-z_][A-Za-z0-9_]*)\[(\d+)\]$/);
+              if (arrMatch && arrays[arrMatch[1]]) {
+                delete arrays[arrMatch[1]][parseInt(arrMatch[2], 10)];
+              } else {
+                delete env[name];
+                delete arrays[name];
+              }
             });
             return out("");
+          }
+
+          case "set": {
+            if (args.includes("-e")) setExitOnError = true;
+            if (args.includes("+e")) setExitOnError = false;
+            return out("");
+          }
+
+          case "trap": {
+            if (args.length === 0) {
+              const lines = Object.entries(traps).map(([sig, cmdStr]) => `trap -- '${cmdStr}' ${sig}`);
+              return out(lines.length ? `${lines.join("\n")}\n` : "");
+            }
+            const cmdStr = args[0];
+            args.slice(1).forEach((sig) => {
+              traps[sig.toUpperCase()] = cmdStr;
+            });
+            return out("");
+          }
+
+          case "printf": {
+            if (args.length === 0) return errOut("printf: usage: printf format [arguments]");
+            return out(runPrintf(args[0], args.slice(1)));
+          }
+
+          case "test":
+          case "[": {
+            return out("", evalTestCondition(args, fs, cwd) ? 0 : 1);
+          }
+
+          case "read": {
+            const varName = args.find((a) => !a.startsWith("-")) || "REPLY";
+            const firstLine = stdin ? stdin.split("\n")[0].replace(/\r$/, "") : "";
+            env[varName] = firstLine;
+            return out("", stdin ? 0 : 1);
           }
 
           case "alias": {
@@ -879,6 +1545,9 @@
             const recursive = flags.has("R");
             const slashDirs = flags.has("p");
             const classify = flags.has("F");
+            const dirOnly = flags.has("d");
+            const sortByTime = flags.has("t");
+            const showInode = flags.has("i");
             const targets = positionals.length > 0 ? positionals : [cwd];
 
             const richLines = [];
@@ -914,19 +1583,33 @@
               return Math.ceil(item.size / 4096) * 4;
             }
 
-            function formatLongLine(item, linkWidth, sizeWidth) {
+            function inodePrefix(item, inodeWidth) {
+              return showInode ? `${String(item.inode ?? 0).padStart(inodeWidth)} ` : "";
+            }
+
+            function sortItems(items) {
+              if (sortByTime) {
+                items.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0) || gnuLsCompare(a, b));
+              } else {
+                items.sort(gnuLsCompare);
+              }
+              return reverse ? items.slice().reverse() : items;
+            }
+
+            function formatLongLine(item, linkWidth, sizeWidth, inodeWidth, displayOverride) {
+              const iPrefix = inodePrefix(item, inodeWidth);
               const perms = fs.formatPermissions(item);
               const links = String(item.type === "dir" ? dirLinkCount(item.path) : 1).padStart(linkWidth);
               const rawBytes = nodeByteSize(item);
               const sizeStr = (human ? formatGnuSize(rawBytes) : String(rawBytes)).padStart(sizeWidth);
               const d = new Date(item.updatedAt || Date.now());
               const stamp = `${d.toLocaleString("en-US", { month: "short" })} ${String(d.getDate()).padStart(2)} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-              const displayName = `${item.name}${itemSuffix(item)}`;
+              const displayName = `${displayOverride ?? item.name}${itemSuffix(item)}`;
               const cls = itemClass(item);
               return {
-                plain: `${perms} ${links} ubuntu ubuntu ${sizeStr} ${stamp} ${displayName}`,
+                plain: `${iPrefix}${perms} ${links} ubuntu ubuntu ${sizeStr} ${stamp} ${displayName}`,
                 segments: [
-                  { text: `${perms} ${links} ubuntu ubuntu ${sizeStr} ${stamp} `, className: "" },
+                  { text: `${iPrefix}${perms} ${links} ubuntu ubuntu ${sizeStr} ${stamp} `, className: "" },
                   { text: displayName, className: cls },
                 ],
               };
@@ -956,8 +1639,10 @@
                 items = items.filter((item) => !item.name.startsWith("."));
               }
 
-              items.sort(gnuLsCompare);
-              if (reverse) items = items.slice().reverse();
+              items = sortItems(items);
+              const inodeWidth = showInode
+                ? Math.max(1, ...items.map((item) => String(item.inode ?? 0).length))
+                : 0;
 
               if (longFmt) {
                 const totalBlocks = items.reduce((sum, item) => sum + nodeBlocks1K(item), 0);
@@ -977,15 +1662,19 @@
                 );
 
                 items.forEach((item) => {
-                  const row = formatLongLine(item, linkWidth, sizeWidth);
+                  const row = formatLongLine(item, linkWidth, sizeWidth, inodeWidth);
                   plainBlocks.push(row.plain);
                   richLines.push(row.segments);
                 });
-              } else if (onePerLine) {
+              } else if (onePerLine || showInode) {
                 items.forEach((item) => {
+                  const iPrefix = inodePrefix(item, inodeWidth);
                   const displayName = `${item.name}${itemSuffix(item)}`;
-                  plainBlocks.push(displayName);
-                  richLines.push([{ text: displayName, className: itemClass(item) }]);
+                  plainBlocks.push(`${iPrefix}${displayName}`);
+                  richLines.push([
+                    ...(iPrefix ? [{ text: iPrefix, className: "" }] : []),
+                    { text: displayName, className: itemClass(item) },
+                  ]);
                 });
               } else if (items.length > 0) {
                 const segs = [];
@@ -1013,16 +1702,23 @@
 
             for (const t of targets) {
               const node = fs.stat(t, cwd);
-              if (node.type === "dir") {
+              if (node.type === "dir" && !dirOnly) {
                 renderDir(node.path, targets.length > 1 || recursive ? t : null);
               } else if (longFmt) {
-                const row = formatLongLine(node, 1, (human ? formatGnuSize(node.size || 0) : String(node.size || 0)).length);
+                const iw = showInode ? String(node.inode ?? 0).length : 0;
+                const lw = String(node.type === "dir" ? dirLinkCount(node.path) : 1).length;
+                const sw = (human ? formatGnuSize(nodeByteSize(node)) : String(nodeByteSize(node))).length;
+                const row = formatLongLine(node, lw, sw, iw, t);
                 plainBlocks.push(row.plain);
                 richLines.push(row.segments);
               } else {
-                const displayName = `${node.name}${itemSuffix(node)}`;
-                plainBlocks.push(displayName);
-                richLines.push([{ text: displayName, className: itemClass(node) }]);
+                const iPrefix = showInode ? `${node.inode ?? 0} ` : "";
+                const displayName = `${t}${itemSuffix(node)}`;
+                plainBlocks.push(`${iPrefix}${displayName}`);
+                richLines.push([
+                  ...(iPrefix ? [{ text: iPrefix, className: "" }] : []),
+                  { text: displayName, className: itemClass(node) },
+                ]);
               }
             }
 
@@ -1177,8 +1873,315 @@
             };
           }
 
-          case "grep": {
+          case "stat": {
+            if (args.length === 0) return errOut("stat: missing operand");
+            const blocks = [];
+            for (const target of args) {
+              const node = fs.stat(target, cwd);
+              const octal = `0${(node.mode ?? (node.type === "dir" ? 0o755 : 0o644)).toString(8).padStart(3, "0")}`;
+              const perms = fs.formatPermissions(node);
+              const links = node.type === "dir" ? 2 + fs.listDir(node.path, "/").filter((x) => x.type === "dir").length : 1;
+              const size = node.type === "dir" ? 4096 : (node.size || 0);
+              const blk = node.type === "dir" ? 8 : Math.ceil(size / 512);
+              const kind = node.type === "dir" ? "directory" : (size === 0 ? "regular empty file" : "regular file");
+              const ts = new Date(node.updatedAt || Date.now()).toISOString().replace("T", " ").replace("Z", " +0000");
+              blocks.push(
+                [
+                  `  File: ${target}`,
+                  `  Size: ${String(size).padEnd(10)} Blocks: ${String(blk).padEnd(10)} IO Block: 4096   ${kind}`,
+                  `Device: 0,1\tInode: ${String(node.inode ?? 0).padEnd(10)} Links: ${links}`,
+                  `Access: (${octal}/${perms})  Uid: ( 1000/  ubuntu)   Gid: ( 1000/  ubuntu)`,
+                  `Access: ${ts}`,
+                  `Modify: ${ts}`,
+                  `Change: ${ts}`,
+                ].join("\n")
+              );
+            }
+            return out(`${blocks.join("\n")}\n`);
+          }
+
+          case "umask": {
             const { flags, positionals } = parseFlags(args);
+            if (positionals.length === 0) {
+              const mask = fs.getUmask();
+              return out(
+                flags.has("S")
+                  ? `${formatUmaskSymbolic(mask)}\n`
+                  : `${mask.toString(8).padStart(4, "0")}\n`
+              );
+            }
+            const spec = positionals[0];
+            if (!/^[0-7]{1,4}$/.test(spec)) {
+              return errOut(`bash: umask: ${spec}: octal number out of range`);
+            }
+            fs.setUmask(parseInt(spec, 8));
+            return out("");
+          }
+
+          case "which": {
+            if (args.length === 0) return out("", 1);
+            const found = [];
+            let missing = false;
+            for (const name of args) {
+              if (COMMAND_HELP[name] || name === "cc" || name === "c++" || name === "sh") {
+                found.push(`/usr/bin/${name}`);
+              } else {
+                missing = true;
+              }
+            }
+            return out(found.length ? `${found.join("\n")}\n` : "", missing ? 1 : 0);
+          }
+
+          case "whereis": {
+            if (args.length === 0) return errOut("whereis: not enough arguments");
+            const lines = args.map((name) =>
+              COMMAND_HELP[name] || name === "sh" ? `${name}: /usr/bin/${name}` : `${name}:`
+            );
+            return out(`${lines.join("\n")}\n`);
+          }
+
+          case "type": {
+            const { flags, positionals } = parseFlags(args);
+            if (positionals.length === 0) return out("", 1);
+            const BUILTINS = new Set(["cd", "pwd", "echo", "export", "unset", "alias", "unalias", "history", "umask", "type", "command", "help", "true", "false"]);
+            const lines = [];
+            let errText = "";
+            let code = 0;
+
+            for (const name of positionals) {
+              let matched = false;
+              if (aliases[name]) {
+                lines.push(`${name} is aliased to \`${aliases[name]}'`);
+                matched = true;
+                if (!flags.has("a")) continue;
+              }
+              if (BUILTINS.has(name)) {
+                lines.push(`${name} is a shell builtin`);
+                matched = true;
+                if (!flags.has("a")) continue;
+              }
+              if (COMMAND_HELP[name] || name === "sh" || name === "cc" || name === "c++") {
+                lines.push(`${name} is /usr/bin/${name}`);
+                matched = true;
+              }
+              if (!matched) {
+                errText += `bash: type: ${name}: not found\n`;
+                code = 1;
+              }
+            }
+            return { stdout: lines.length ? `${lines.join("\n")}\n` : "", stderr: errText, exitCode: code };
+          }
+
+          case "command": {
+            const { flags, positionals } = parseFlags(args);
+            if (positionals.length === 0) return out("", 0);
+            if (flags.has("v") || flags.has("V")) {
+              const name = positionals[0];
+              if (aliases[name]) return out(`alias ${name}='${aliases[name]}'\n`);
+              if (COMMAND_HELP[name] || name === "sh" || name === "cc" || name === "c++") {
+                return out(flags.has("v") ? `/usr/bin/${name}\n` : `${name} is /usr/bin/${name}\n`);
+              }
+              return out("", 1);
+            }
+            return executeCommand(positionals, stdin, localVars, depth);
+          }
+
+          case "more": {
+            const { content, error } = readInputs(args, stdin);
+            if (error) return errOut(`more: ${error}`);
+            return out(content);
+          }
+
+          case "tee": {
+            const { flags, positionals } = parseFlags(args);
+            const append = flags.has("a");
+            for (const target of positionals) {
+              const prev = append && fs.exists(target, cwd) ? fs.readFile(target, cwd) : "";
+              await fs.writeFile(target, append ? prev + stdin : stdin, cwd);
+            }
+            return out(stdin);
+          }
+
+          case "find": {
+            let startPath = ".";
+            let idxF = 0;
+            if (args[0] && !args[0].startsWith("-")) {
+              startPath = args[0];
+              idxF = 1;
+            }
+            const tests = [];
+            let doDelete = false;
+            let execTemplate = null;
+
+            for (let i = idxF; i < args.length; i += 1) {
+              const a = args[i];
+              if (a === "-name" && i + 1 < args.length) {
+                const re = globToRegex(args[++i]);
+                tests.push((node) => re.test(node.name));
+              } else if (a === "-iname" && i + 1 < args.length) {
+                const pat = args[++i].toLowerCase();
+                const re = globToRegex(pat);
+                tests.push((node) => re.test(node.name.toLowerCase()));
+              } else if (a === "-type" && i + 1 < args.length) {
+                const t = args[++i];
+                tests.push((node) => (t === "f" ? node.type === "file" : t === "d" ? node.type === "dir" : false));
+              } else if (a === "-empty") {
+                tests.push((node) =>
+                  node.type === "file"
+                    ? (node.size || 0) === 0
+                    : fs.listDir(node.path, "/").length === 0
+                );
+              } else if (a === "-size" && i + 1 < args.length) {
+                const fn = parseFindSize(args[++i]);
+                if (!fn) return errOut(`find: invalid argument to '-size'`);
+                tests.push((node) => fn(node.type === "dir" ? 4096 : (node.size || 0)));
+              } else if (a === "-mtime" && i + 1 < args.length) {
+                const fn = parseFindMtime(args[++i]);
+                if (!fn) return errOut(`find: invalid argument to '-mtime'`);
+                tests.push((node) => fn(node.updatedAt));
+              } else if (a === "-delete") {
+                doDelete = true;
+              } else if (a === "-exec") {
+                const cmdParts = [];
+                while (i + 1 < args.length && args[i + 1] !== ";") {
+                  cmdParts.push(args[++i]);
+                }
+                i += 1; // skip ';'
+                execTemplate = cmdParts;
+              }
+            }
+
+            const startAbs = fs.path.normalize(startPath, cwd);
+            const rootNode = fs.stat(startAbs, "/");
+            const matches = [];
+
+            function walkFind(node, displayPath) {
+              if (tests.every((t) => t(node))) {
+                matches.push({ node, displayPath });
+              }
+              if (node.type === "dir") {
+                let children = [];
+                try {
+                  children = fs.listDir(node.path, "/");
+                } catch {
+                  return;
+                }
+                children.sort(gnuLsCompare);
+                children.forEach((child) => {
+                  const childDisplay = displayPath.endsWith("/")
+                    ? `${displayPath}${child.name}`
+                    : `${displayPath}/${child.name}`;
+                  walkFind(child, childDisplay);
+                });
+              }
+            }
+
+            walkFind(rootNode, startPath === "/" ? "/" : startPath.replace(/\/+$/, ""));
+
+            if (doDelete) {
+              // Delete deepest paths first
+              const sorted = matches.slice().sort((a, b) => b.node.path.length - a.node.path.length);
+              for (const m of sorted) {
+                if (m.node.path === startAbs && rootNode.type === "dir") continue;
+                await fs.remove(m.node.path, { cwd: "/", recursive: false });
+              }
+              return out("");
+            }
+
+            if (execTemplate) {
+              let stdout = "";
+              let stderr = "";
+              for (const m of matches) {
+                const expanded = execTemplate.map((p) => (p === "{}" ? m.displayPath : p));
+                const r = await executeCommand(expanded, "", localVars, depth);
+                stdout += r.stdout || "";
+                stderr += r.stderr || "";
+              }
+              return { stdout, stderr, exitCode: 0 };
+            }
+
+            return out(matches.length ? `${matches.map((m) => m.displayPath).join("\n")}\n` : "");
+          }
+
+          case "uniq": {
+            const { flags, positionals } = parseFlags(args);
+            const countMode = flags.has("c");
+            const dupOnly = flags.has("d");
+            const uniqOnly = flags.has("u");
+            const ignoreCase = flags.has("i");
+            const { content, error } = readInputs(positionals, stdin);
+            if (error) return errOut(`uniq: ${error}`);
+            const lines = splitLinesKeepContent(content);
+            if (lines.length === 0) return out("");
+
+            const groups = [];
+            for (const line of lines) {
+              const key = ignoreCase ? line.toLowerCase() : line;
+              const prev = groups[groups.length - 1];
+              if (prev && prev.key === key) {
+                prev.count += 1;
+              } else {
+                groups.push({ key, line, count: 1 });
+              }
+            }
+
+            const outLines = groups
+              .filter((g) => {
+                if (dupOnly) return g.count > 1;
+                if (uniqOnly) return g.count === 1;
+                return true;
+              })
+              .map((g) => (countMode ? `${String(g.count).padStart(7)} ${g.line}` : g.line));
+
+            return out(outLines.length ? `${outLines.join("\n")}\n` : "");
+          }
+
+          case "sed": {
+            const { flags, values, positionals } = parseFlags(args, new Set(["e"]));
+            const suppressPrint = flags.has("n");
+            const inPlace = flags.has("i");
+            const exprs = [];
+            let fileArgs = positionals;
+
+            if (flags.has("e")) {
+              exprs.push(values.e);
+            } else if (positionals.length > 0) {
+              exprs.push(positionals[0]);
+              fileArgs = positionals.slice(1);
+            } else {
+              return errOut("sed: no script specified");
+            }
+
+            if (inPlace) {
+              if (fileArgs.length === 0) return errOut("sed: -i requires a filename");
+              for (const f of fileArgs) {
+                const text = fs.readFile(f, cwd);
+                const next = runSedExpressions(text, exprs, suppressPrint);
+                await fs.writeFile(f, next, cwd);
+              }
+              return out("");
+            }
+
+            const { content, error } = readInputs(fileArgs, stdin);
+            if (error) return errOut(`sed: ${error}`);
+            return out(runSedExpressions(content, exprs, suppressPrint));
+          }
+
+          case "awk": {
+            const { flags, values, positionals } = parseFlags(args, new Set(["F"]));
+            if (positionals.length === 0) return errOut("awk: missing program");
+            const program = positionals[0];
+            const fileArgs = positionals.slice(1);
+            const sep = flags.has("F") ? values.F : null;
+            const { content, error } = readInputs(fileArgs, stdin);
+            if (error) return errOut(`awk: ${error}`);
+            return out(runAwkProgram(content, program, sep));
+          }
+
+          case "grep": {
+            const filteredArgs = args.filter((a) => a !== "--color=auto" && a !== "--color=always" && a !== "--color=never");
+            const wantColor = args.includes("--color=auto") || args.includes("--color=always");
+            const { flags, positionals } = parseFlags(filteredArgs);
             if (positionals.length === 0) return errOut("grep: missing pattern");
             const pattern = positionals[0];
             const files = positionals.slice(1);
@@ -1189,6 +2192,7 @@
             const countOnly = flags.has("c");
             const filesOnly = flags.has("l");
             const wholeWord = flags.has("w");
+            const onlyMatching = flags.has("o");
             const recursive = flags.has("r") || flags.has("R");
 
             let source = extended ? pattern : breToJsRegex(pattern);
@@ -1196,7 +2200,7 @@
 
             let regex;
             try {
-              regex = new RegExp(source, ignoreCase ? "i" : "");
+              regex = new RegExp(source, `${ignoreCase ? "i" : ""}${onlyMatching || wantColor ? "g" : ""}`);
             } catch (err) {
               return errOut(`grep: Invalid regular expression: ${err.message}`, 2);
             }
@@ -1220,19 +2224,45 @@
 
             const showFile = targets.length > 1 || recursive;
             const outLines = [];
+            const richLines = wantColor && !countOnly && !filesOnly ? [] : null;
             let totalMatches = 0;
 
             targets.forEach(({ label, content }) => {
               const lines = splitLinesKeepContent(content);
               let fileMatches = 0;
               lines.forEach((line, i) => {
+                regex.lastIndex = 0;
                 const matched = regex.test(line);
                 if (invert ? !matched : matched) {
                   fileMatches += 1;
                   totalMatches += 1;
                   if (!countOnly && !filesOnly) {
                     const prefix = `${showFile && label ? `${label}:` : ""}${showNum ? `${i + 1}:` : ""}`;
-                    outLines.push(`${prefix}${line}`);
+                    if (onlyMatching && !invert) {
+                      regex.lastIndex = 0;
+                      let m;
+                      while ((m = regex.exec(line)) !== null) {
+                        outLines.push(`${prefix}${m[0]}`);
+                        if (richLines) richLines.push([...(prefix ? [{ text: prefix, className: "" }] : []), { text: m[0], className: "grep-match" }]);
+                        if (m[0].length === 0) regex.lastIndex += 1;
+                      }
+                    } else {
+                      outLines.push(`${prefix}${line}`);
+                      if (richLines && !invert) {
+                        const segs = prefix ? [{ text: prefix, className: "" }] : [];
+                        regex.lastIndex = 0;
+                        let lastIdx = 0;
+                        let m;
+                        while ((m = regex.exec(line)) !== null) {
+                          if (m.index > lastIdx) segs.push({ text: line.slice(lastIdx, m.index), className: "" });
+                          segs.push({ text: m[0], className: "grep-match" });
+                          lastIdx = m.index + m[0].length;
+                          if (m[0].length === 0) regex.lastIndex += 1;
+                        }
+                        if (lastIdx < line.length) segs.push({ text: line.slice(lastIdx), className: "" });
+                        richLines.push(segs);
+                      }
+                    }
                   }
                 }
               });
@@ -1243,7 +2273,11 @@
               }
             });
 
-            return out(outLines.length ? `${outLines.join("\n")}\n` : "", totalMatches > 0 ? 0 : 1);
+            return out(
+              outLines.length ? `${outLines.join("\n")}\n` : "",
+              totalMatches > 0 ? 0 : 1,
+              richLines ? { richLines } : {}
+            );
           }
 
           case "sort": {
@@ -1384,6 +2418,7 @@
           case "tr": {
             const { flags, positionals } = parseFlags(args);
             const del = flags.has("d");
+            const squeeze = flags.has("s");
             if (positionals.length === 0) return errOut("tr: missing operand");
             const set1 = expandCharSet(decodeEscapeSequences(positionals[0]));
             const set2 = positionals[1] ? expandCharSet(decodeEscapeSequences(positionals[1])) : "";
@@ -1391,11 +2426,18 @@
             let result = "";
             for (const ch of stdin) {
               const idxIn1 = set1.indexOf(ch);
-              if (idxIn1 === -1) {
-                result += ch;
-              } else if (!del) {
-                result += set2[Math.min(idxIn1, Math.max(0, set2.length - 1))] ?? ch;
+              let outCh = ch;
+              if (idxIn1 !== -1) {
+                if (del) continue;
+                if (set2) outCh = set2[Math.min(idxIn1, set2.length - 1)];
               }
+              if (squeeze) {
+                const checkSet = del || !set2 ? set1 : set2;
+                if (result.length > 0 && result[result.length - 1] === outCh && checkSet.includes(outCh)) {
+                  continue;
+                }
+              }
+              result += outCh;
             }
             return out(result);
           }
@@ -1538,20 +2580,27 @@
         for (let p = 0; p < entry.pipeline.length; p += 1) {
           const cmdSpec = entry.pipeline[p];
           const getVarFn = (name) => getVar(name, localVars);
+          const getArrayFn = (name) => getArray(name);
 
-          // Expand words (env vars + globs)
+          // Expand words (env vars + arrays + arithmetic + globs)
           const expandedArgs = [];
           for (const wordParts of cmdSpec.words) {
-            const expanded = expandWordParts(wordParts, getVarFn, fs, cwd);
+            const expanded = expandWordParts(wordParts, getVarFn, fs, cwd, getArrayFn);
             expandedArgs.push(...expanded);
           }
 
-          // Resolve input redirection `<`
+          // Resolve redirections: `<`, `>`, `>>`, `1>`, `1>>`, `2>`, `2>>`, `2>&1`, `<<`
           let cmdStdin = pipeData;
           let redirectErr = null;
           let outRedirect = null;
+          let errRedirect = null;
+          let mergeErrToOut = false;
 
           for (const redir of cmdSpec.redirects) {
+            if (redir.type === "2>&1") {
+              mergeErrToOut = true;
+              continue;
+            }
             const targetList = expandWordParts(redir.targetParts, getVarFn, fs, cwd);
             const target = targetList[0];
             if (redir.type === "<") {
@@ -1561,8 +2610,12 @@
                 redirectErr = `bash: ${target}: ${err.message}\n`;
                 break;
               }
+            } else if (redir.type === "<<") {
+              cmdStdin = `${target}\n`;
+            } else if (redir.type === "2>" || redir.type === "2>>") {
+              errRedirect = { type: redir.type === "2>>" ? ">>" : ">", target };
             } else {
-              outRedirect = { type: redir.type, target };
+              outRedirect = { type: redir.type === "1>>" || redir.type === ">>" ? ">>" : ">", target };
             }
           }
 
@@ -1578,27 +2631,52 @@
 
           const res = await executeCommand(expandedArgs, cmdStdin, localVars, depth);
           if (res.clear) clearRequested = true;
-          combinedStderr += res.stderr || "";
+
+          let stepStdout = res.stdout || "";
+          let stepStderr = res.stderr || "";
+
+          if (mergeErrToOut && stepStderr) {
+            stepStdout += stepStderr;
+            stepStderr = "";
+          }
+
+          if (errRedirect) {
+            try {
+              const prevErr =
+                errRedirect.type === ">>" && fs.exists(errRedirect.target, cwd)
+                  ? fs.readFile(errRedirect.target, cwd)
+                  : "";
+              await fs.writeFile(
+                errRedirect.target,
+                errRedirect.type === ">>" ? prevErr + stepStderr : stepStderr,
+                cwd
+              );
+              stepStderr = "";
+            } catch (err) {
+              stepStderr = `bash: ${errRedirect.target}: ${err.message}\n`;
+            }
+          }
 
           if (outRedirect) {
             try {
-              if (outRedirect.type === ">") {
-                await fs.writeFile(outRedirect.target, res.stdout, cwd);
-              } else {
-                const prev = fs.exists(outRedirect.target, cwd)
+              const prev =
+                outRedirect.type === ">>" && fs.exists(outRedirect.target, cwd)
                   ? fs.readFile(outRedirect.target, cwd)
                   : "";
-                await fs.writeFile(outRedirect.target, prev + res.stdout, cwd);
-              }
-              finalResult = { stdout: "", stderr: "", exitCode: res.exitCode };
+              await fs.writeFile(
+                outRedirect.target,
+                outRedirect.type === ">>" ? prev + stepStdout : stepStdout,
+                cwd
+              );
+              finalResult = { stdout: "", stderr: stepStderr, exitCode: res.exitCode };
               pipeData = "";
             } catch (err) {
               finalResult = { stdout: "", stderr: `bash: ${outRedirect.target}: ${err.message}\n`, exitCode: 1 };
               break;
             }
           } else {
-            finalResult = res;
-            pipeData = res.stdout;
+            finalResult = { ...res, stdout: stepStdout, stderr: stepStderr };
+            pipeData = stepStdout;
           }
         }
 
@@ -1620,7 +2698,9 @@
     }
 
     /**
-     * Runs a basic Bash script supporting comments, vars, if/else/fi, for, while, exit.
+     * Runs a Bash script supporting comments, vars, arrays, functions,
+     * arithmetic $(( )), if/elif/else/fi, case/esac, for/for(( )), while, until,
+     * break/continue, heredocs (<<EOF), set -e, trap EXIT, and exit.
      */
     async function runScript(scriptText, scriptArgs = [], parentVars = {}, depth = 0) {
       if (depth > MAX_SCRIPT_DEPTH) {
@@ -1638,50 +2718,179 @@
         localVars[String(idx + 1)] = arg;
       });
 
+      const getVarFn = (n) => getVar(n, localVars);
+      const getArrayFn = (n) => getArray(n);
+
       let stdout = "";
       let stderr = "";
       let exitCode = 0;
       let stopped = false;
+      let loopControl = null; // "break" | "continue" | null
+
+      function expandText(expr) {
+        return lex(expr)
+          .filter((t) => t.type === "word")
+          .flatMap((t) => expandWordParts(t.parts, getVarFn, fs, cwd, getArrayFn));
+      }
+
+      async function evalCond(condExpr) {
+        const condTokens = expandText(condExpr);
+        if (condTokens[0] === "[" || condTokens[0] === "test") {
+          return evalTestCondition(condTokens.slice(1), fs, cwd);
+        }
+        const r = await executeLine(condExpr, localVars, depth);
+        stdout += r.stdout;
+        stderr += r.stderr;
+        return r.exitCode === 0;
+      }
+
+      function findBlockEnd(startIdx, endIdx, openRe, closeWord) {
+        let nest = 0;
+        for (let j = startIdx; j < endIdx; j += 1) {
+          const t = lines[j].trim();
+          if (openRe.test(t)) nest += 1;
+          else if (t === closeWord) {
+            if (nest === 0) return j;
+            nest -= 1;
+          }
+        }
+        return -1;
+      }
 
       async function execBlock(startIdx, endIdx) {
         let i = startIdx;
-        while (i < endIdx && !stopped) {
+        while (i < endIdx && !stopped && !loopControl) {
           const raw = lines[i].trim();
           if (!raw || raw.startsWith("#")) {
             i += 1;
             continue;
           }
 
-          if (raw.startsWith("exit")) {
+          if (raw === "break") {
+            loopControl = "break";
+            return i;
+          }
+          if (raw === "continue") {
+            loopControl = "continue";
+            return i;
+          }
+
+          if (/^exit(\s|$)/.test(raw)) {
             const parts = raw.split(/\s+/);
             exitCode = parts[1] ? parseInt(parts[1], 10) || 0 : lastExitCode;
             stopped = true;
             return i;
           }
 
-          // if ...; then ... [else ...] fi
-          if (/^if\b/.test(raw)) {
-            const condMatch = raw.match(/^if\s+(.+?)(?:;\s*then)?$/);
-            const condExpr = condMatch ? condMatch[1].trim() : "";
-            let thenStart = i + 1;
-            if (!/;\s*then\s*$/.test(raw) && lines[thenStart] && lines[thenStart].trim() === "then") {
-              thenStart += 1;
+          // Multi-line heredoc: cmd <<EOF ... EOF
+          const hdMatch = raw.match(/^(.*?)<<-?\s*['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?\s*$/);
+          if (hdMatch) {
+            const cmdPart = hdMatch[1].trim();
+            const marker = hdMatch[2];
+            const hdLines = [];
+            let j = i + 1;
+            while (j < endIdx && lines[j].trim() !== marker) {
+              hdLines.push(lines[j]);
+              j += 1;
             }
+            const bodyText = hdLines.join("\n") + (hdLines.length ? "\n" : "");
+            const quoteDelim = raw.includes(`'${marker}'`) || raw.includes(`"${marker}"`);
+            const expandedBody = quoteDelim ? bodyText : expandVars(bodyText, getVarFn, getArrayFn);
+            const r = await executeLine(`${cmdPart} << ${JSON.stringify(expandedBody.replace(/\n$/, ""))}`, localVars, depth);
+            stdout += r.stdout;
+            stderr += r.stderr;
+            exitCode = r.exitCode;
+            i = j + 1;
+            continue;
+          }
+
+          // Function definition: myfunc() { ... } or function myfunc { ... }
+          const fnMatch = raw.match(/^(?:function\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?:\(\s*\))?\s*\{$/);
+          if (fnMatch) {
+            const fnName = fnMatch[1];
+            let braceDepth = 1;
+            let j = i + 1;
+            const bodyLines = [];
+            while (j < endIdx && braceDepth > 0) {
+              const t = lines[j].trim();
+              if (t.endsWith("{")) braceDepth += 1;
+              if (t === "}") {
+                braceDepth -= 1;
+                if (braceDepth === 0) break;
+              }
+              bodyLines.push(lines[j]);
+              j += 1;
+            }
+            functions[fnName] = bodyLines.join("\n");
+            i = j + 1;
+            continue;
+          }
+
+          // Array literal: arr=(10 20 30)
+          const arrInit = raw.match(/^([A-Za-z_][A-Za-z0-9_]*)=\((.*)\)$/);
+          if (arrInit) {
+            arrays[arrInit[1]] = arrInit[2].trim() ? expandText(arrInit[2]) : [];
+            i += 1;
+            continue;
+          }
+
+          // Array append: arr+=(40)
+          const arrAppend = raw.match(/^([A-Za-z_][A-Za-z0-9_]*)\+=\((.*)\)$/);
+          if (arrAppend) {
+            const target = arrays[arrAppend[1]] || (arrays[arrAppend[1]] = []);
+            const additions = arrAppend[2].trim() ? expandText(arrAppend[2]) : [];
+            target.push(...additions);
+            i += 1;
+            continue;
+          }
+
+          // Array element assign: arr[0]=99
+          const arrSet = raw.match(/^([A-Za-z_][A-Za-z0-9_]*)\[([^\]]+)\]=(.*)$/);
+          if (arrSet) {
+            const target = arrays[arrSet[1]] || (arrays[arrSet[1]] = []);
+            const idx = evalArithmetic(arrSet[2], getVarFn);
+            const vals = arrSet[3] ? expandText(arrSet[3]) : [""];
+            target[idx] = vals.join(" ");
+            i += 1;
+            continue;
+          }
+
+          // if ...; then ... [elif ...; then ...] [else ...] fi
+          if (/^if\b/.test(raw)) {
             let nest = 0;
-            let elseIdx = -1;
+            const branches = [];
             let fiIdx = -1;
-            for (let j = thenStart; j < endIdx; j += 1) {
+            let curCond = raw.replace(/^if\s+/, "").replace(/;\s*then\s*$/, "").trim();
+            let curStart = i + 1;
+            if (!/;\s*then\s*$/.test(raw) && lines[curStart] && lines[curStart].trim() === "then") {
+              curStart += 1;
+            }
+
+            for (let j = curStart; j < endIdx; j += 1) {
               const t = lines[j].trim();
               if (/^if\b/.test(t)) nest += 1;
-              else if (t === "else" && nest === 0) elseIdx = j;
-              else if (t === "fi") {
+              else if (nest === 0 && /^elif\b/.test(t)) {
+                branches.push({ cond: curCond, start: curStart, end: j });
+                curCond = t.replace(/^elif\s+/, "").replace(/;\s*then\s*$/, "").trim();
+                curStart = j + 1;
+                if (!/;\s*then\s*$/.test(t) && lines[curStart] && lines[curStart].trim() === "then") {
+                  curStart += 1;
+                  j += 1;
+                }
+              } else if (nest === 0 && t === "else") {
+                branches.push({ cond: curCond, start: curStart, end: j });
+                curCond = null;
+                curStart = j + 1;
+              } else if (t === "fi") {
                 if (nest === 0) {
+                  branches.push({ cond: curCond, start: curStart, end: j });
                   fiIdx = j;
                   break;
                 }
                 nest -= 1;
               }
             }
+
             if (fiIdx === -1) {
               stderr += "bash: syntax error: missing 'fi'\n";
               exitCode = 2;
@@ -1689,26 +2898,107 @@
               return endIdx;
             }
 
-            const condTokens = lex(condExpr)
-              .filter((t) => t.type === "word")
-              .flatMap((t) => expandWordParts(t.parts, (n) => getVar(n, localVars), fs, cwd));
-
-            let truthy = false;
-            if (condTokens[0] === "[" || condTokens[0] === "test") {
-              truthy = evalTestCondition(condTokens.slice(1), fs, cwd);
-            } else {
-              const r = await executeLine(condExpr, localVars, depth);
-              stdout += r.stdout;
-              stderr += r.stderr;
-              truthy = r.exitCode === 0;
-            }
-
-            if (truthy) {
-              await execBlock(thenStart, elseIdx !== -1 ? elseIdx : fiIdx);
-            } else if (elseIdx !== -1) {
-              await execBlock(elseIdx + 1, fiIdx);
+            for (const b of branches) {
+              if (b.cond === null || (await evalCond(b.cond))) {
+                await execBlock(b.start, b.end);
+                break;
+              }
             }
             i = fiIdx + 1;
+            continue;
+          }
+
+          // case $expr in ... esac
+          const caseMatch = raw.match(/^case\s+(.+?)\s+in$/);
+          if (caseMatch) {
+            const word = expandText(caseMatch[1]).join(" ");
+            const esacIdx = findBlockEnd(i + 1, endIdx, /^case\b/, "esac");
+            if (esacIdx === -1) {
+              stderr += "bash: syntax error: missing 'esac'\n";
+              exitCode = 2;
+              stopped = true;
+              return endIdx;
+            }
+            let j = i + 1;
+            while (j < esacIdx) {
+              const t = lines[j].trim();
+              const patMatch = t.match(/^(.+?)\)(.*)$/);
+              if (patMatch) {
+                const pats = patMatch[1].split("|").map((p) => p.trim());
+                const matched = pats.some((p) => globToRegex(p).test(word));
+                let bodyEnd = j;
+                while (bodyEnd < esacIdx && !lines[bodyEnd].trim().endsWith(";;")) {
+                  bodyEnd += 1;
+                }
+                if (matched) {
+                  const inline = patMatch[2].replace(/;;\s*$/, "").trim();
+                  if (inline) {
+                    const r = await executeLine(inline, localVars, depth);
+                    stdout += r.stdout;
+                    stderr += r.stderr;
+                    exitCode = r.exitCode;
+                  }
+                  if (bodyEnd > j) {
+                    await execBlock(j + 1, bodyEnd);
+                  }
+                  break;
+                }
+                j = bodyEnd + 1;
+                continue;
+              }
+              j += 1;
+            }
+            i = esacIdx + 1;
+            continue;
+          }
+
+          // C-style for ((i=0; i<5; i++)); do ... done
+          const cForMatch = raw.match(/^for\s*\(\(([^;]+);([^;]+);([^)]+)\)\)(?:;\s*do)?$/);
+          if (cForMatch) {
+            const [, initExpr, condExpr, stepExpr] = cForMatch;
+            let bodyStart = i + 1;
+            if (!/;\s*do\s*$/.test(raw) && lines[bodyStart] && lines[bodyStart].trim() === "do") {
+              bodyStart += 1;
+            }
+            const doneIdx = findBlockEnd(bodyStart, endIdx, /^(for|while|until)\b/, "done");
+            if (doneIdx === -1) {
+              stderr += "bash: syntax error: missing 'done'\n";
+              exitCode = 2;
+              stopped = true;
+              return endIdx;
+            }
+
+            function applyStep(exprStr) {
+              const s = exprStr.trim();
+              const inc = s.match(/^([A-Za-z_][A-Za-z0-9_]*)\+\+$/);
+              if (inc) { localVars[inc[1]] = String((Number(localVars[inc[1]]) || 0) + 1); return; }
+              const dec = s.match(/^([A-Za-z_][A-Za-z0-9_]*)--$/);
+              if (dec) { localVars[dec[1]] = String((Number(localVars[dec[1]]) || 0) - 1); return; }
+              const assign = s.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.+)$/);
+              if (assign) { localVars[assign[1]] = String(evalArithmetic(assign[2], getVarFn)); return; }
+              const comp = s.match(/^([A-Za-z_][A-Za-z0-9_]*)(\+=|-=)(.+)$/);
+              if (comp) {
+                const cur = Number(localVars[comp[1]]) || 0;
+                const rhs = evalArithmetic(comp[3], getVarFn);
+                localVars[comp[1]] = String(comp[2] === "+=" ? cur + rhs : cur - rhs);
+              }
+            }
+
+            applyStep(initExpr);
+            let count = 0;
+            while (!stopped && evalArithmetic(condExpr, getVarFn) !== 0) {
+              if (++count > MAX_SCRIPT_ITERATIONS) {
+                stderr += `bash: loop safety limit reached (${MAX_SCRIPT_ITERATIONS} iterations)\n`;
+                exitCode = 1;
+                stopped = true;
+                break;
+              }
+              await execBlock(bodyStart, doneIdx);
+              if (loopControl === "break") { loopControl = null; break; }
+              if (loopControl === "continue") loopControl = null;
+              applyStep(stepExpr);
+            }
+            i = doneIdx + 1;
             continue;
           }
 
@@ -1721,19 +3011,7 @@
             if (!/;\s*do\s*$/.test(raw) && lines[bodyStart] && lines[bodyStart].trim() === "do") {
               bodyStart += 1;
             }
-            let nest = 0;
-            let doneIdx = -1;
-            for (let j = bodyStart; j < endIdx; j += 1) {
-              const t = lines[j].trim();
-              if (/^(for|while)\b/.test(t)) nest += 1;
-              else if (t === "done") {
-                if (nest === 0) {
-                  doneIdx = j;
-                  break;
-                }
-                nest -= 1;
-              }
-            }
+            const doneIdx = findBlockEnd(bodyStart, endIdx, /^(for|while|until)\b/, "done");
             if (doneIdx === -1) {
               stderr += "bash: syntax error: missing 'done'\n";
               exitCode = 2;
@@ -1741,10 +3019,7 @@
               return endIdx;
             }
 
-            const items = lex(itemsExpr)
-              .filter((t) => t.type === "word")
-              .flatMap((t) => expandWordParts(t.parts, (n) => getVar(n, localVars), fs, cwd));
-
+            const items = expandText(itemsExpr);
             let count = 0;
             for (const item of items) {
               if (stopped) break;
@@ -1756,32 +3031,23 @@
               }
               localVars[varName] = item;
               await execBlock(bodyStart, doneIdx);
+              if (loopControl === "break") { loopControl = null; break; }
+              if (loopControl === "continue") loopControl = null;
             }
             i = doneIdx + 1;
             continue;
           }
 
-          // while [ ... ]; do ... done
-          const whileMatch = raw.match(/^while\s+(.+?)(?:;\s*do)?$/);
-          if (whileMatch) {
-            const condExpr = whileMatch[1].trim();
+          // while / until [ ... ]; do ... done
+          const loopMatch = raw.match(/^(while|until)\s+(.+?)(?:;\s*do)?$/);
+          if (loopMatch) {
+            const isUntil = loopMatch[1] === "until";
+            const condExpr = loopMatch[2].trim();
             let bodyStart = i + 1;
             if (!/;\s*do\s*$/.test(raw) && lines[bodyStart] && lines[bodyStart].trim() === "do") {
               bodyStart += 1;
             }
-            let nest = 0;
-            let doneIdx = -1;
-            for (let j = bodyStart; j < endIdx; j += 1) {
-              const t = lines[j].trim();
-              if (/^(for|while)\b/.test(t)) nest += 1;
-              else if (t === "done") {
-                if (nest === 0) {
-                  doneIdx = j;
-                  break;
-                }
-                nest -= 1;
-              }
-            }
+            const doneIdx = findBlockEnd(bodyStart, endIdx, /^(for|while|until)\b/, "done");
             if (doneIdx === -1) {
               stderr += "bash: syntax error: missing 'done'\n";
               exitCode = 2;
@@ -1797,43 +3063,52 @@
                 stopped = true;
                 break;
               }
-              const condTokens = lex(condExpr)
-                .filter((t) => t.type === "word")
-                .flatMap((t) => expandWordParts(t.parts, (n) => getVar(n, localVars), fs, cwd));
-              const truthy =
-                condTokens[0] === "[" || condTokens[0] === "test"
-                  ? evalTestCondition(condTokens.slice(1), fs, cwd)
-                  : (await executeLine(condExpr, localVars, depth)).exitCode === 0;
-              if (!truthy) break;
+              const truthy = await evalCond(condExpr);
+              if (isUntil ? truthy : !truthy) break;
               await execBlock(bodyStart, doneIdx);
+              if (loopControl === "break") { loopControl = null; break; }
+              if (loopControl === "continue") loopControl = null;
             }
             i = doneIdx + 1;
             continue;
           }
 
-          // Variable assignment local to script
-          if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(raw) && !raw.includes(" ")) {
-            const eq = raw.indexOf("=");
-            const key = raw.slice(0, eq);
-            const valParts = lex(raw.slice(eq + 1));
-            const expanded = valParts[0]
-              ? expandWordParts(valParts[0].parts, (n) => getVar(n, localVars), fs, cwd).join(" ")
-              : "";
-            localVars[key] = expanded;
-            i += 1;
-            continue;
+          // Variable assignment local to script (supports spaces inside quotes like name="Rishi K")
+          const assignMatch = raw.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
+          if (assignMatch && !assignMatch[1].includes(" ")) {
+            const key = assignMatch[1];
+            const valRaw = assignMatch[2];
+            if (!valRaw.startsWith("(")) {
+              const vals = valRaw ? expandText(valRaw) : [""];
+              localVars[key] = vals.join(" ");
+              i += 1;
+              continue;
+            }
           }
 
           const res = await executeLine(raw, localVars, depth);
           stdout += res.stdout;
           stderr += res.stderr;
           exitCode = res.exitCode;
+          if (setExitOnError && exitCode !== 0 && depth === 1) {
+            stopped = true;
+            return endIdx;
+          }
           i += 1;
         }
         return i;
       }
 
       await execBlock(0, lines.length);
+
+      // Run EXIT trap if registered at script top level
+      if (depth === 1 && traps.EXIT) {
+        const trapRes = await executeLine(traps.EXIT, localVars, depth + 1);
+        stdout += trapRes.stdout;
+        stderr += trapRes.stderr;
+        delete traps.EXIT;
+      }
+
       lastExitCode = exitCode;
       return { stdout, stderr, exitCode };
     }
