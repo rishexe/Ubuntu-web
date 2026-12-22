@@ -33,6 +33,9 @@
 
   /* Window tokens — Light Style default */
   --win-bg: #fafafa;
+  --win-sidebar-bg: #efeff2;
+  --win-toolbar-bg: #f4f4f6;
+  --win-surface-alt: #f0f0f3;
   --win-text: #222226;
   --win-text-muted: #5e5e66;
   --win-header-bg: #ebebee;
@@ -67,6 +70,9 @@
 
   /* Window tokens — Dark Style */
   --win-bg: #242426;
+  --win-sidebar-bg: #2c2c30;
+  --win-toolbar-bg: #2a2a2e;
+  --win-surface-alt: #333338;
   --win-text: #f2f2f5;
   --win-text-muted: rgba(242, 242, 245, 0.64);
   --win-header-bg: #323236;
@@ -775,7 +781,44 @@ img {
   font-family: var(--font-mono);
   font-size: 14px;
   line-height: 1.45;
+  padding: 0;
+  overflow: hidden;
+}
+
+.terminal-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   padding: 12px 14px;
+  overflow-y: auto;
+  cursor: text;
+}
+
+.terminal-output {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.term-line {
+  margin: 0;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.term-output-muted {
+  color: rgba(238, 238, 236, 0.65);
+}
+
+.term-output-info {
+  color: #e6e6fa;
+}
+
+.term-output-error {
+  color: #ff8e72;
 }
 
 .term-prompt {
@@ -788,25 +831,575 @@ img {
   font-weight: 700;
 }
 
-.term-cursor {
-  display: inline-block;
-  width: 8px;
-  height: 15px;
-  vertical-align: text-bottom;
-  background-color: #eeeeec;
-  animation: term-blink 1s steps(2, start) infinite;
+.terminal-input-row {
+  display: flex;
+  align-items: center;
+  margin-top: 2px;
 }
 
-.term-hint {
-  margin-top: 10px;
+.term-prompt-wrap {
+  flex-shrink: 0;
+  white-space: pre;
+}
+
+.terminal-input {
+  flex: 1;
+  min-width: 40px;
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  color: #eeeeec;
+  background: transparent;
+  border: none;
+  outline: none;
+  caret-color: #eeeeec;
+}
+
+/* --------------------------------------------------------------------------
+   File Manager App (M3.2 — Nautilus style)
+   -------------------------------------------------------------------------- */
+.files-app {
+  display: grid;
+  grid-template-columns: 168px 1fr;
+  height: 100%;
+  background-color: var(--win-bg);
+  color: var(--win-text);
+}
+
+.fm-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 8px;
+  background-color: var(--win-sidebar-bg);
+  border-right: 1px solid var(--win-divider);
+  overflow-y: auto;
+}
+
+.fm-sidebar-item {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--win-text);
+  transition: background-color 120ms ease;
+}
+
+.fm-sidebar-item:hover {
+  background-color: var(--win-btn-bg);
+}
+
+.fm-sidebar-item.active {
+  background-color: var(--accent-orange);
+  color: #ffffff;
+}
+
+.fm-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.fm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background-color: var(--win-toolbar-bg);
+  border-bottom: 1px solid var(--win-divider);
+  flex-wrap: wrap;
+}
+
+.fm-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.fm-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-width: 28px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background-color: var(--win-btn-bg);
+  color: var(--win-text);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 120ms ease;
+}
+
+.fm-tool-btn:hover:not(:disabled) {
+  background-color: var(--win-btn-hover);
+}
+
+.fm-tool-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.fm-action-btn {
+  font-size: 12px;
+  padding: 0 10px;
+}
+
+.fm-danger-btn:hover:not(:disabled) {
+  background-color: rgba(217, 65, 38, 0.22);
+  color: #e03e2d;
+}
+
+.fm-save-btn {
+  background-color: var(--accent-orange);
+  color: #ffffff;
+  font-size: 12px;
+  padding: 0 10px;
+}
+
+.fm-save-btn:hover {
+  background-color: var(--accent-orange-hover) !important;
+}
+
+.fm-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 1;
+  min-width: 120px;
+  padding: 2px 6px;
+  border-radius: 7px;
+  background-color: var(--win-surface-alt);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.fm-breadcrumbs::-webkit-scrollbar {
+  display: none;
+}
+
+.fm-crumb {
+  padding: 3px 6px;
+  border-radius: 5px;
   font-size: 12.5px;
-  color: rgba(238, 238, 236, 0.58);
+  color: var(--win-text-muted);
+  white-space: nowrap;
 }
 
-@keyframes term-blink {
-  to {
-    visibility: hidden;
-  }
+.fm-crumb:hover {
+  background-color: var(--win-btn-bg);
+  color: var(--win-text);
+}
+
+.fm-crumb.active {
+  color: var(--win-text);
+  font-weight: 600;
+}
+
+.fm-crumb-sep {
+  font-size: 12px;
+  color: var(--win-text-muted);
+}
+
+.fm-search {
+  width: 130px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--win-border);
+  background-color: var(--win-bg);
+  color: var(--win-text);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.fm-search:focus {
+  border-color: var(--accent-orange);
+}
+
+.fm-entries-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.fm-entries {
+  flex: 1;
+  padding: 14px;
+  overflow-y: auto;
+  align-content: flex-start;
+}
+
+.fm-entries.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px;
+}
+
+.fm-entries.list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.fm-entry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  color: var(--win-text);
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.fm-entry:hover {
+  background-color: var(--win-btn-bg);
+}
+
+.fm-entry.selected {
+  background-color: rgba(233, 84, 32, 0.2);
+  border-color: rgba(233, 84, 32, 0.65);
+}
+
+.fm-entry-icon {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+}
+
+.fm-entry-name {
+  font-size: 12.5px;
+  text-align: center;
+  word-break: break-word;
+  line-height: 1.25;
+}
+
+.fm-entries.list .fm-entry {
+  flex-direction: row;
+  padding: 7px 10px;
+  gap: 10px;
+}
+
+.fm-entries.list .fm-entry-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.fm-entries.list .fm-entry-name {
+  flex: 1;
+  text-align: left;
+}
+
+.fm-entry-meta {
+  font-size: 12px;
+  color: var(--win-text-muted);
+}
+
+.fm-empty {
+  grid-column: 1 / -1;
+  padding: 36px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--win-text-muted);
+}
+
+.fm-preview {
+  width: 280px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--win-divider);
+  background-color: var(--win-surface-alt);
+}
+
+.fm-preview[hidden] {
+  display: none;
+}
+
+.fm-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--win-divider);
+  font-size: 12.5px;
+}
+
+.fm-preview-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.fm-preview-editor {
+  flex: 1;
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: 10px;
+  background-color: var(--win-bg);
+  color: var(--win-text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.fm-statusbar {
+  padding: 5px 12px;
+  font-size: 11.5px;
+  color: var(--win-text-muted);
+  border-top: 1px solid var(--win-divider);
+  background-color: var(--win-toolbar-bg);
+}
+
+.fm-statusbar.error {
+  color: #e03e2d;
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------------------------
+   Settings App (M3.4)
+   -------------------------------------------------------------------------- */
+.settings-app {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  height: 100%;
+  background-color: var(--win-bg);
+  color: var(--win-text);
+}
+
+.settings-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 8px;
+  background-color: var(--win-sidebar-bg);
+  border-right: 1px solid var(--win-divider);
+}
+
+.settings-nav-item {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  color: var(--win-text);
+}
+
+.settings-nav-item:hover {
+  background-color: var(--win-btn-bg);
+}
+
+.settings-nav-item.active {
+  background-color: var(--accent-orange);
+  color: #ffffff;
+}
+
+.settings-panel {
+  padding: 20px 24px;
+  overflow-y: auto;
+}
+
+.settings-panel h2 {
+  font-size: 20px;
+  font-weight: 600;
+  margin-bottom: 14px;
+}
+
+.settings-section-title {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+.settings-desc {
+  font-size: 13px;
+  color: var(--win-text-muted);
+  margin-bottom: 14px;
+}
+
+.settings-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(120px, 180px));
+  gap: 14px;
+}
+
+.settings-theme-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 2px solid var(--win-border);
+  background-color: var(--win-surface-alt);
+  font-size: 13px;
+  font-weight: 600;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.settings-theme-card:hover {
+  background-color: var(--win-btn-bg);
+}
+
+.settings-theme-card[aria-pressed="true"] {
+  border-color: var(--accent-orange);
+}
+
+.theme-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 82px;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+}
+
+.theme-preview-light {
+  background: linear-gradient(135deg, #5e2750, #a83c2b);
+}
+
+.theme-preview-dark {
+  background: linear-gradient(135deg, #1b1b1e, #36363a);
+}
+
+.theme-preview-window {
+  width: 62%;
+  height: 54%;
+  border-radius: 6px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+.theme-preview-light .theme-preview-window {
+  background-color: #fafafa;
+  border-top: 10px solid #e5e5e8;
+}
+
+.theme-preview-dark .theme-preview-window {
+  background-color: #242426;
+  border-top: 10px solid #35353a;
+}
+
+.settings-info-list {
+  display: grid;
+  grid-template-columns: minmax(140px, auto) 1fr;
+  gap: 10px 16px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background-color: var(--win-surface-alt);
+  border: 1px solid var(--win-divider);
+  font-size: 13px;
+}
+
+.settings-info-list dt {
+  font-weight: 600;
+  color: var(--win-text-muted);
+}
+
+.settings-info-list dd {
+  color: var(--win-text);
+}
+
+.settings-reset-btn {
+  margin-top: 16px;
+  padding: 9px 14px;
+  border-radius: 8px;
+  background-color: rgba(217, 65, 38, 0.14);
+  border: 1px solid rgba(217, 65, 38, 0.45);
+  color: var(--win-text);
+  font-size: 13px;
+  font-weight: 600;
+  transition: background-color 140ms ease;
+}
+
+.settings-reset-btn:hover {
+  background-color: rgba(217, 65, 38, 0.25);
+}
+
+/* --------------------------------------------------------------------------
+   Applications Launcher Overlay (M3.5)
+   -------------------------------------------------------------------------- */
+.app-launcher {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(16, 16, 20, 0.62);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  z-index: 1100;
+}
+
+.app-launcher[hidden] {
+  display: none;
+}
+
+.launcher-card {
+  width: min(460px, calc(100% - 32px));
+  padding: 24px 28px;
+  border-radius: 20px;
+  background-color: rgba(32, 32, 36, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.45);
+  text-align: center;
+}
+
+.launcher-heading {
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 18px;
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.launcher-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.launcher-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 8px;
+  border-radius: 12px;
+  color: #f5f5f5;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 140ms ease, transform 120ms ease;
+}
+
+.launcher-item img {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+}
+
+.launcher-item:hover {
+  background-color: rgba(255, 255, 255, 0.14);
+  transform: translateY(-2px);
 }
 
 /* 8-direction resize handles (M2.7) */

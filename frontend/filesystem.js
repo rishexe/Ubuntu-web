@@ -1,0 +1,611 @@
+// Ubuntu Web Desktop — Shared Virtual Filesystem (Milestone 4: M4.1–M4.7)
+// Stores POSIX-style file & directory nodes in a flat Map mirrored to IndexedDB.
+// Falls back gracefully to in-memory storage if IndexedDB is unavailable.
+
+(function () {
+  const DB_NAME = "ubuntu-web-fs";
+  const DB_VERSION = 1;
+  const STORE_NAME = "nodes";
+  const HOME_PATH = "/home/ubuntu";
+  const PROTECTED_PATHS = new Set(["/", "/home", HOME_PATH]);
+  const textEncoder = new TextEncoder();
+
+  class FSError extends Error {
+    constructor(code, message) {
+      super(message);
+      this.name = "FSError";
+      this.code = code;
+    }
+  }
+
+  function byteSize(text) {
+    return textEncoder.encode(text || "").length;
+  }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
+  /**
+   * Resolves relative paths, `.`, `..`, `~`, and duplicate slashes.
+   */
+  function normalizePath(inputPath, cwd = HOME_PATH) {
+    let raw = String(inputPath || "").trim();
+    if (!raw || raw === "~") return HOME_PATH;
+    if (raw.startsWith("~/")) {
+      raw = `${HOME_PATH}/${raw.slice(2)}`;
+    } else if (!raw.startsWith("/")) {
+      raw = `${cwd}/${raw}`;
+    }
+
+    const parts = raw.split("/");
+    const resolved = [];
+
+    for (const part of parts) {
+      if (!part || part === ".") continue;
+      if (part === "..") {
+        if (resolved.length > 0) resolved.pop();
+      } else {
+        resolved.push(part);
+      }
+    }
+
+    return resolved.length === 0 ? "/" : `/${resolved.join("/")}`;
+  }
+
+  function dirname(absPath) {
+    const clean = normalizePath(absPath, "/");
+    if (clean === "/") return "/";
+    const idx = clean.lastIndexOf("/");
+    return idx <= 0 ? "/" : clean.slice(0, idx);
+  }
+
+  function basename(absPath) {
+    const clean = normalizePath(absPath, "/");
+    if (clean === "/") return "/";
+    return clean.slice(clean.lastIndexOf("/") + 1);
+  }
+
+  function joinPath(base, name) {
+    return normalizePath(`${base}/${name}`, "/");
+  }
+
+  function formatPromptPath(absPath) {
+    if (absPath === HOME_PATH) return "~";
+    if (absPath.startsWith(`${HOME_PATH}/`)) {
+      return `~${absPath.slice(HOME_PATH.length)}`;
+    }
+    return absPath;
+  }
+
+  function validateName(name) {
+    const trimmed = String(name || "").trim();
+    if (!trimmed) {
+      throw new FSError("EINVAL", "Name cannot be empty.");
+    }
+    if (trimmed === "." || trimmed === "..") {
+      throw new FSError("EINVAL", `Invalid name '${trimmed}'.`);
+    }
+    if (trimmed.includes("/")) {
+      throw new FSError("EINVAL", "Name cannot contain '/'.");
+    }
+    return trimmed;
+  }
+
+  function createSeedNodes() {
+    const now = Date.now();
+    const dir = (path) => ({
+      path,
+      parent: path === "/" ? null : dirname(path),
+      name: basename(path),
+      type: "dir",
+      content: "",
+      size: 0,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const file = (path, content) => ({
+      path,
+      parent: dirname(path),
+      name: basename(path),
+      type: "file",
+      content,
+      size: byteSize(content),
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    return [
+      dir("/"),
+      dir("/home"),
+      dir(HOME_PATH),
+      dir(`${HOME_PATH}/Desktop`),
+      dir(`${HOME_PATH}/Documents`),
+      dir(`${HOME_PATH}/Downloads`),
+      dir(`${HOME_PATH}/Pictures`),
+      dir("/tmp"),
+      file(
+        `${HOME_PATH}/Desktop/welcome.txt`,
+        "Welcome to Ubuntu Web Desktop!\n\nFiles created here or in Terminal share the same IndexedDB filesystem.\nTry running `ls Desktop` or `cat Desktop/welcome.txt` in Terminal.\n"
+      ),
+      file(
+        `${HOME_PATH}/Documents/hello.c`,
+        '#include <stdio.h>\n\nint main(void) {\n    printf("Hello, Ubuntu Web!\\n");\n    return 0;\n}\n'
+      ),
+      file(
+        `${HOME_PATH}/Documents/linux-notes.md`,
+        "# Linux Commands (M4 Shared FS)\n- pwd: print working directory\n- ls: list files\n- cd: change directory\n- mkdir: create folder\n- touch: create empty file\n- cat: read file contents\n- mv: rename or move\n- rm: remove file or folder\n"
+      ),
+      file(
+        `${HOME_PATH}/Pictures/wallpaper-info.txt`,
+        "Ubuntu 24.04 Noble Numbat — Light & Dark wallpapers loaded from frontend/assets/images/.\n"
+      ),
+      file(
+        `${HOME_PATH}/greet.sh`,
+        '#!/bin/bash\necho "Hello from Ubuntu Web Desktop!"\n'
+      ),
+    ];
+  }
+
+  /**
+   * Opens IndexedDB and resolves to the DB handle (or null if unavailable).
+   */
+  function openDatabase() {
+    return new Promise((resolve) => {
+      if (typeof indexedDB === "undefined") {
+        resolve(null);
+        return;
+      }
+
+      let request;
+      try {
+        request = indexedDB.open(DB_NAME, DB_VERSION);
+      } catch {
+        resolve(null);
+        return;
+      }
+
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME, { keyPath: "path" });
+        }
+      };
+
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+      request.onblocked = () => resolve(null);
+    });
+  }
+
+  function loadAllRecords(db) {
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readonly");
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.getAll();
+      req.onsuccess = () => resolve(req.result || []);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function persistChanges(db, { puts = [], deletes = [] }) {
+    if (!db || (puts.length === 0 && deletes.length === 0)) {
+      return Promise.resolve();
+    }
+
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        puts.forEach((node) => store.put(node));
+        deletes.forEach((path) => store.delete(path));
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+
+  /**
+   * Creates the shared virtual filesystem API.
+   */
+  function createFilesystem() {
+    /** @type {Map<string, object>} */
+    const nodes = new Map();
+    /** @type {Set<(event: object) => void>} */
+    const listeners = new Set();
+    let db = null;
+    let storageMode = "memory";
+    let initPromise = null;
+
+    function emitChange(event) {
+      listeners.forEach((fn) => {
+        try {
+          fn(event);
+        } catch {
+          // Keep other subscribers running if one fails
+        }
+      });
+    }
+
+    function onChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }
+
+    async function init() {
+      if (initPromise) return initPromise;
+
+      initPromise = (async () => {
+        db = await openDatabase();
+        let records = [];
+
+        if (db) {
+          storageMode = "indexeddb";
+          try {
+            records = await loadAllRecords(db);
+          } catch {
+            storageMode = "memory";
+            db = null;
+          }
+        }
+
+        if (records.length > 0) {
+          records.forEach((node) => nodes.set(node.path, node));
+        } else {
+          const seed = createSeedNodes();
+          seed.forEach((node) => nodes.set(node.path, node));
+          await persistChanges(db, { puts: seed });
+        }
+
+        emitChange({ type: "init" });
+        return storageMode;
+      })();
+
+      return initPromise;
+    }
+
+    function getNode(absPath) {
+      return nodes.get(absPath) || null;
+    }
+
+    function requireNode(path, cwd = HOME_PATH) {
+      const abs = normalizePath(path, cwd);
+      const node = getNode(abs);
+      if (!node) {
+        throw new FSError("ENOENT", `No such file or directory: ${path}`);
+      }
+      return node;
+    }
+
+    function requireParentDir(absPath) {
+      const parentPath = dirname(absPath);
+      const parent = getNode(parentPath);
+      if (!parent) {
+        throw new FSError("ENOENT", `Parent directory does not exist: ${parentPath}`);
+      }
+      if (parent.type !== "dir") {
+        throw new FSError("ENOTDIR", `Not a directory: ${parentPath}`);
+      }
+      return parent;
+    }
+
+    function exists(path, cwd = HOME_PATH) {
+      return nodes.has(normalizePath(path, cwd));
+    }
+
+    function stat(path, cwd = HOME_PATH) {
+      const node = requireNode(path, cwd);
+      return { ...node };
+    }
+
+    function listDir(path, cwd = HOME_PATH) {
+      const dir = requireNode(path, cwd);
+      if (dir.type !== "dir") {
+        throw new FSError("ENOTDIR", `Not a directory: ${path}`);
+      }
+
+      const items = [];
+      nodes.forEach((node) => {
+        if (node.parent === dir.path) {
+          items.push({ ...node });
+        }
+      });
+
+      items.sort((a, b) => {
+        if (a.type !== b.type) return a.type === "dir" ? -1 : 1;
+        return a.name.localeCompare(b.name);
+      });
+
+      return items;
+    }
+
+    function readFile(path, cwd = HOME_PATH) {
+      const node = requireNode(path, cwd);
+      if (node.type !== "file") {
+        throw new FSError("EISDIR", `Is a directory: ${path}`);
+      }
+      return node.content;
+    }
+
+    async function writeFile(path, content, cwd = HOME_PATH) {
+      const abs = normalizePath(path, cwd);
+      if (abs === "/") {
+        throw new FSError("EISDIR", "Cannot write to root directory.");
+      }
+
+      const text = String(content ?? "");
+      const existing = getNode(abs);
+      const now = Date.now();
+
+      if (existing) {
+        if (existing.type !== "file") {
+          throw new FSError("EISDIR", `Is a directory: ${path}`);
+        }
+        const updated = {
+          ...existing,
+          content: text,
+          size: byteSize(text),
+          updatedAt: now,
+        };
+        nodes.set(abs, updated);
+        await persistChanges(db, { puts: [updated] });
+        emitChange({ type: "write", path: abs });
+        return { ...updated };
+      }
+
+      requireParentDir(abs);
+      const created = {
+        path: abs,
+        parent: dirname(abs),
+        name: basename(abs),
+        type: "file",
+        content: text,
+        size: byteSize(text),
+        createdAt: now,
+        updatedAt: now,
+      };
+      nodes.set(abs, created);
+      await persistChanges(db, { puts: [created] });
+      emitChange({ type: "create", path: abs });
+      return { ...created };
+    }
+
+    async function touch(path, cwd = HOME_PATH) {
+      const abs = normalizePath(path, cwd);
+      const existing = getNode(abs);
+      if (existing) {
+        const updated = { ...existing, updatedAt: Date.now() };
+        nodes.set(abs, updated);
+        await persistChanges(db, { puts: [updated] });
+        emitChange({ type: "touch", path: abs });
+        return { ...updated };
+      }
+      return writeFile(abs, "", "/");
+    }
+
+    async function mkdir(path, { cwd = HOME_PATH, recursive = false } = {}) {
+      const abs = normalizePath(path, cwd);
+      const existing = getNode(abs);
+
+      if (existing) {
+        if (recursive && existing.type === "dir") return { ...existing };
+        throw new FSError("EEXIST", `File or directory already exists: ${path}`);
+      }
+
+      const puts = [];
+      const now = Date.now();
+
+      if (recursive) {
+        const parts = abs.split("/").filter(Boolean);
+        let current = "";
+        for (const part of parts) {
+          current = `${current}/${part}`;
+          const node = getNode(current);
+          if (node) {
+            if (node.type !== "dir") {
+              throw new FSError("ENOTDIR", `Not a directory: ${current}`);
+            }
+            continue;
+          }
+          const created = {
+            path: current,
+            parent: dirname(current),
+            name: part,
+            type: "dir",
+            content: "",
+            size: 0,
+            createdAt: now,
+            updatedAt: now,
+          };
+          nodes.set(current, created);
+          puts.push(created);
+        }
+      } else {
+        requireParentDir(abs);
+        const created = {
+          path: abs,
+          parent: dirname(abs),
+          name: basename(abs),
+          type: "dir",
+          content: "",
+          size: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        nodes.set(abs, created);
+        puts.push(created);
+      }
+
+      await persistChanges(db, { puts });
+      emitChange({ type: "mkdir", path: abs });
+      return { ...getNode(abs) };
+    }
+
+    async function remove(path, { cwd = HOME_PATH, recursive = false } = {}) {
+      const node = requireNode(path, cwd);
+      if (PROTECTED_PATHS.has(node.path)) {
+        throw new FSError("EPERM", `Cannot remove protected directory: ${node.path}`);
+      }
+
+      const deletes = [];
+
+      if (node.type === "dir") {
+        const prefix = `${node.path}/`;
+        const descendants = [];
+        nodes.forEach((entry) => {
+          if (entry.path.startsWith(prefix)) {
+            descendants.push(entry.path);
+          }
+        });
+
+        if (descendants.length > 0 && !recursive) {
+          throw new FSError("ENOTEMPTY", `Directory not empty: ${path}`);
+        }
+        deletes.push(...descendants);
+      }
+
+      deletes.push(node.path);
+      deletes.forEach((p) => nodes.delete(p));
+      await persistChanges(db, { deletes });
+      emitChange({ type: "remove", path: node.path });
+    }
+
+    async function move(srcPath, destPath, cwd = HOME_PATH) {
+      const src = requireNode(srcPath, cwd);
+      if (PROTECTED_PATHS.has(src.path)) {
+        throw new FSError("EPERM", `Cannot move protected directory: ${src.path}`);
+      }
+
+      let targetAbs = normalizePath(destPath, cwd);
+      const existingDest = getNode(targetAbs);
+
+      // Moving into an existing directory keeps the original basename
+      if (existingDest && existingDest.type === "dir") {
+        targetAbs = joinPath(targetAbs, src.name);
+      }
+
+      if (targetAbs === src.path) {
+        return { ...src };
+      }
+
+      if (src.type === "dir" && targetAbs.startsWith(`${src.path}/`)) {
+        throw new FSError("EINVAL", "Cannot move a directory into itself.");
+      }
+
+      const targetCollision = getNode(targetAbs);
+      if (targetCollision) {
+        if (targetCollision.type === "dir") {
+          throw new FSError("EISDIR", `Cannot overwrite directory: ${targetAbs}`);
+        }
+        if (src.type === "dir") {
+          throw new FSError("ENOTDIR", `Cannot overwrite file with directory: ${targetAbs}`);
+        }
+      }
+
+      requireParentDir(targetAbs);
+
+      const puts = [];
+      const deletes = [];
+      const now = Date.now();
+
+      if (src.type === "dir") {
+        const prefix = `${src.path}/`;
+        const toMove = [];
+        nodes.forEach((entry) => {
+          if (entry.path === src.path || entry.path.startsWith(prefix)) {
+            toMove.push(entry);
+          }
+        });
+
+        toMove.forEach((entry) => {
+          const suffix = entry.path.slice(src.path.length);
+          const nextPath = `${targetAbs}${suffix}`;
+          const updated = {
+            ...entry,
+            path: nextPath,
+            parent: dirname(nextPath),
+            name: basename(nextPath),
+            updatedAt: now,
+          };
+          deletes.push(entry.path);
+          puts.push(updated);
+        });
+      } else {
+        const updated = {
+          ...src,
+          path: targetAbs,
+          parent: dirname(targetAbs),
+          name: basename(targetAbs),
+          updatedAt: now,
+        };
+        deletes.push(src.path);
+        puts.push(updated);
+      }
+
+      deletes.forEach((p) => nodes.delete(p));
+      puts.forEach((node) => nodes.set(node.path, node));
+      await persistChanges(db, { puts, deletes });
+      emitChange({ type: "move", from: src.path, to: targetAbs });
+      return { ...getNode(targetAbs) };
+    }
+
+    async function rename(path, newName, cwd = HOME_PATH) {
+      const cleanName = validateName(newName);
+      const src = requireNode(path, cwd);
+      const destPath = joinPath(dirname(src.path), cleanName);
+      if (nodes.has(destPath) && destPath !== src.path) {
+        throw new FSError("EEXIST", `'${cleanName}' already exists.`);
+      }
+      return move(src.path, destPath, "/");
+    }
+
+    async function reset() {
+      const allPaths = Array.from(nodes.keys());
+      nodes.clear();
+      const seed = createSeedNodes();
+      seed.forEach((node) => nodes.set(node.path, node));
+      await persistChanges(db, { puts: seed, deletes: allPaths });
+      emitChange({ type: "reset" });
+    }
+
+    return {
+      HOME_PATH,
+      FSError,
+      init,
+      onChange,
+      getStorageMode: () => storageMode,
+      exists,
+      stat,
+      listDir,
+      readFile,
+      writeFile,
+      touch,
+      mkdir,
+      remove,
+      move,
+      rename,
+      reset,
+      path: {
+        normalize: normalizePath,
+        dirname,
+        basename,
+        join: joinPath,
+        formatPrompt: formatPromptPath,
+      },
+      formatSize,
+    };
+  }
+
+  window.UbuntuFS = {
+    createFilesystem,
+    FSError,
+    HOME_PATH,
+    formatSize,
+  };
+})();

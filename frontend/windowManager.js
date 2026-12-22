@@ -126,6 +126,9 @@
       const win = openWindows.get(appId);
       if (!win) return;
 
+      if (win.destroyCleanup) {
+        win.destroyCleanup();
+      }
       win.element.remove();
       openWindows.delete(appId);
 
@@ -430,12 +433,16 @@
       body.appendChild(config.createContent());
 
       el.append(titleBar, body);
+      const destroyCleanup =
+        typeof body.firstElementChild?._onWindowClose === "function"
+          ? body.firstElementChild._onWindowClose
+          : null;
 
       el.addEventListener("pointerdown", () => {
         focusWindow(appId);
       });
 
-      return { el, titleBar };
+      return { el, titleBar, destroyCleanup };
     }
 
     /**
@@ -481,13 +488,14 @@
         return;
       }
 
-      const { el, titleBar } = createWindowElement(appId, config);
+      const { el, titleBar, destroyCleanup } = createWindowElement(appId, config);
       const win = {
         appId,
         element: el,
         maximized: false,
         minimized: false,
         restoreBounds: null,
+        destroyCleanup,
       };
 
       const initialBounds = computeInitialBounds(config);

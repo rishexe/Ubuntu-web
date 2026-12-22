@@ -1,4 +1,4 @@
-// Ubuntu Web Desktop — Main script (Milestones 1 & 2)
+// Ubuntu Web Desktop — Main script (Milestones 1–4)
 
 const THEME_STORAGE_KEY = "ubuntu-web-theme";
 
@@ -12,6 +12,10 @@ const dockAppButtons = document.querySelectorAll(".dock-item[data-app]");
 const systemMenuBtn = document.getElementById("system-menu-btn");
 const quickSettingsMenu = document.getElementById("quick-settings");
 const darkStyleBtn = document.getElementById("dark-style-btn");
+
+const showAppsBtn = document.getElementById("show-apps-btn");
+const appLauncher = document.getElementById("app-launcher");
+const launcherButtons = document.querySelectorAll(".launcher-item[data-launch-app]");
 
 /**
  * Formats the current date/time like Ubuntu's top bar: "Dec 21  18:12".
@@ -33,8 +37,12 @@ function updateClock() {
   clockElement.dateTime = now.toISOString();
 }
 
+function getCurrentTheme() {
+  return rootElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+}
+
 /**
- * Applies "light" or "dark" theme, updates the Dark Style button state,
+ * Applies "light" or "dark" theme, syncs Quick Settings + open Settings app,
  * and saves the preference in localStorage.
  */
 function applyTheme(theme) {
@@ -43,6 +51,11 @@ function applyTheme(theme) {
 
   rootElement.setAttribute("data-theme", normalizedTheme);
   darkStyleBtn.setAttribute("aria-pressed", String(isDark));
+
+  // Keep any open Settings appearance cards in sync
+  document.querySelectorAll(".settings-theme-card[data-theme-option]").forEach((card) => {
+    card.setAttribute("aria-pressed", String(card.dataset.themeOption === normalizedTheme));
+  });
 
   try {
     localStorage.setItem(THEME_STORAGE_KEY, normalizedTheme);
@@ -63,18 +76,24 @@ function loadSavedTheme() {
   }
 }
 
+function setQuickSettingsOpen(isOpen) {
+  quickSettingsMenu.hidden = !isOpen;
+  systemMenuBtn.setAttribute("aria-expanded", String(isOpen));
+}
+
+function setLauncherOpen(isOpen) {
+  appLauncher.hidden = !isOpen;
+  showAppsBtn.setAttribute("aria-expanded", String(isOpen));
+}
+
 /**
  * Toggles the top-right Quick Settings menu and handles outside clicks / Escape.
  */
 function setupQuickSettings() {
-  function setMenuOpen(isOpen) {
-    quickSettingsMenu.hidden = !isOpen;
-    systemMenuBtn.setAttribute("aria-expanded", String(isOpen));
-  }
-
   systemMenuBtn.addEventListener("click", (event) => {
     event.stopPropagation();
-    setMenuOpen(quickSettingsMenu.hidden);
+    setLauncherOpen(false);
+    setQuickSettingsOpen(quickSettingsMenu.hidden);
   });
 
   quickSettingsMenu.addEventListener("click", (event) => {
@@ -82,40 +101,14 @@ function setupQuickSettings() {
   });
 
   darkStyleBtn.addEventListener("click", () => {
-    const currentTheme = rootElement.getAttribute("data-theme");
-    applyTheme(currentTheme === "dark" ? "light" : "dark");
-  });
-
-  document.addEventListener("click", () => {
-    setMenuOpen(false);
-  });
-
-  document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") {
-      setMenuOpen(false);
-    }
+    applyTheme(getCurrentTheme() === "dark" ? "light" : "dark");
   });
 }
 
-/**
- * Creates placeholder content for Milestone 2 windows (replaced in Milestone 3).
- */
-function createPlaceholderContent(heading, subtitle) {
-  const wrapper = document.createElement("div");
-  wrapper.className = "win-placeholder";
-
-  const title = document.createElement("h2");
-  title.textContent = heading;
-
-  const note = document.createElement("p");
-  note.textContent = subtitle;
-
-  wrapper.append(title, note);
-  return wrapper;
-}
+const fs = window.UbuntuFS.createFilesystem();
 
 /**
- * Registry of runnable desktop applications.
+ * Registry of runnable desktop applications (connected to shared FS).
  */
 const APPS = {
   terminal: {
@@ -124,39 +117,26 @@ const APPS = {
     width: 680,
     height: 430,
     contentClass: "window-body-terminal",
-    createContent() {
-      const box = document.createElement("div");
-      box.className = "terminal-placeholder";
-      const line = document.createElement("p");
-      line.innerHTML = `<span class="term-prompt">ubuntu@ubuntu-web</span>:<span class="term-path">~</span>$ <span class="term-cursor" aria-hidden="true"></span>`;
-      const hint = document.createElement("p");
-      hint.className = "term-hint";
-      hint.textContent = "Terminal interface arrives in Milestone 3.";
-      box.append(line, hint);
-      return box;
-    },
+    createContent: () => window.UbuntuApps.createTerminalApp({ fs }),
   },
   files: {
-    title: "Home",
+    title: "Files",
     icon: "assets/icons/files.svg",
-    width: 720,
-    height: 460,
-    createContent: () =>
-      createPlaceholderContent(
-        "Files",
-        "File Manager interface arrives in Milestone 3."
-      ),
+    width: 820,
+    height: 500,
+    createContent: () => window.UbuntuApps.createFilesApp({ fs }),
   },
   settings: {
     title: "Settings",
     icon: "assets/icons/settings.svg",
-    width: 660,
+    width: 680,
     height: 460,
     createContent: () =>
-      createPlaceholderContent(
-        "Settings",
-        "Settings interface arrives in Milestone 3. Use the top-right menu for Dark Style."
-      ),
+      window.UbuntuApps.createSettingsApp({
+        getTheme: getCurrentTheme,
+        setTheme: applyTheme,
+        fs,
+      }),
   },
 };
 
@@ -173,9 +153,9 @@ function updateDockIndicator(appId, state) {
 }
 
 /**
- * Sets up the reusable window manager and connects dock + desktop triggers.
+ * Sets up the reusable window manager, dock, desktop icons, and app launcher.
  */
-function setupWindows() {
+function setupDesktopApps() {
   const wm = window.UbuntuWindowManager.createWindowManager({
     windowLayer,
     workspace: workspaceElement,
@@ -185,7 +165,27 @@ function setupWindows() {
 
   dockAppButtons.forEach((button) => {
     button.addEventListener("click", () => {
+      setLauncherOpen(false);
       wm.openApp(button.dataset.app, { toggleIfFocused: true });
+    });
+  });
+
+  showAppsBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    setQuickSettingsOpen(false);
+    setLauncherOpen(appLauncher.hidden);
+  });
+
+  appLauncher.addEventListener("click", (event) => {
+    if (event.target === appLauncher) {
+      setLauncherOpen(false);
+    }
+  });
+
+  launcherButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      setLauncherOpen(false);
+      wm.openApp(button.dataset.launchApp);
     });
   });
 
@@ -199,19 +199,34 @@ function setupWindows() {
     icon.addEventListener("dblclick", (event) => {
       event.stopPropagation();
       const appId = icon.dataset.app;
-      if (appId) {
-        wm.openApp(appId);
-      }
+      if (appId) wm.openApp(appId);
     });
   });
 
   workspaceElement.addEventListener("click", () => {
     desktopIcons.forEach((icon) => icon.classList.remove("selected"));
   });
+
+  document.addEventListener("click", () => {
+    setQuickSettingsOpen(false);
+    setLauncherOpen(false);
+  });
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      setQuickSettingsOpen(false);
+      setLauncherOpen(false);
+    }
+  });
 }
 
-loadSavedTheme();
-updateClock();
-setInterval(updateClock, 1000);
-setupQuickSettings();
-setupWindows();
+async function bootDesktop() {
+  loadSavedTheme();
+  updateClock();
+  setInterval(updateClock, 1000);
+  setupQuickSettings();
+  await fs.init();
+  setupDesktopApps();
+}
+
+bootDesktop();

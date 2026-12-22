@@ -5,7 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ubuntu Web Desktop</title>
     <link rel="stylesheet" href="styles.css" />
+    <script src="filesystem.js" defer></script>
     <script src="windowManager.js" defer></script>
+    <script src="apps/terminal.js" defer></script>
+    <script src="apps/files.js" defer></script>
+    <script src="apps/settings.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -283,6 +287,32 @@
 
           <!-- Application windows mount here starting in Milestone 2 -->
           <div id="window-layer" aria-label="Application windows"></div>
+
+          <!-- Applications Launcher overlay (M3.5) -->
+          <section
+            id="app-launcher"
+            class="app-launcher"
+            aria-label="Applications launcher"
+            hidden
+          >
+            <div class="launcher-card">
+              <h2 class="launcher-heading">Applications</h2>
+              <div class="launcher-grid">
+                <button class="launcher-item" type="button" data-launch-app="terminal">
+                  <img src="assets/icons/terminal.svg" alt="" />
+                  <span>Terminal</span>
+                </button>
+                <button class="launcher-item" type="button" data-launch-app="files">
+                  <img src="assets/icons/files.svg" alt="" />
+                  <span>Files</span>
+                </button>
+                <button class="launcher-item" type="button" data-launch-app="settings">
+                  <img src="assets/icons/settings.svg" alt="" />
+                  <span>Settings</span>
+                </button>
+              </div>
+            </div>
+          </section>
         </main>
       </div>
     </div>
