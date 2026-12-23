@@ -1,6 +1,7 @@
 // Ubuntu Web Desktop — File Manager (GNOME Files / Nautilus style)
-// Exact Ubuntu 24.04 Yaru icons, double-click opens files in floating Text Editor
-// windows, right-click context menu, keyboard shortcuts, and centered Properties dialog.
+// Exact Ubuntu 24.04 Yaru icons, New Folder/File/Rename modal, full right-click menu
+// (Cut/Copy/Move to/Copy to/Rename/Paste Into Folder/Move to Trash/Open in Terminal/Properties),
+// Trash Undo toast banner, keyboard shortcuts, and floating Text Editor / Image Viewer launch.
 
 (function () {
   const YARU_DIR = "assets/icons/yaru";
@@ -16,9 +17,19 @@
     { label: "Other Locations (/)", path: "/", icon: `${YARU_DIR}/folder.png` },
   ];
 
-  /**
-   * Returns the official Ubuntu Yaru icon path for a file or folder node.
-   */
+  // Shared file clipboard across Files operations (Cut / Copy / Paste)
+  let clipboard = null; // { mode: "cut" | "copy", path: string, name: string, type: "file" | "dir" }
+
+  function isImageNode(node) {
+    if (!node || node.type !== "file") return false;
+    const lower = node.name.toLowerCase();
+    return (
+      (lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp")) &&
+      typeof node.content === "string" &&
+      node.content.startsWith("data:image/")
+    );
+  }
+
   function getNodeIconPath(node) {
     if (node.type === "dir") {
       if (node.path === "/home/ubuntu") return `${YARU_DIR}/home.png`;
@@ -28,6 +39,8 @@
       if (node.path === "/home/ubuntu/Pictures") return `${YARU_DIR}/folder-pics.png`;
       return `${YARU_DIR}/folder.png`;
     }
+
+    if (isImageNode(node)) return node.content;
 
     const name = node.name.toLowerCase();
     const isBinary =
@@ -55,21 +68,17 @@
 
   /**
    * Builds the Nautilus-style Files app connected to the shared IndexedDB filesystem.
-   * @param {{
-   *   fs: ReturnType<typeof window.UbuntuFS.createFilesystem>,
-   *   onOpenFile?: (filePath: string) => void,
-   *   onOpenTerminal?: (dirPath: string) => void
-   * }} options
    */
-  function createFilesApp({ fs, onOpenFile, onOpenTerminal }) {
+  function createFilesApp({ fs, onOpenFile, onOpenImage, onOpenTerminal }) {
     let currentPath = fs.HOME_PATH;
     const backStack = [];
     const forwardStack = [];
     let selectedName = null;
-    let viewMode = "grid"; // "grid" | "list"
+    let viewMode = "grid";
     let showHidden = false;
     let searchQuery = "";
     let statusOverride = null;
+    let undoTimer = null;
 
     const app = document.createElement("div");
     app.className = "files-app";
@@ -143,11 +152,23 @@
     newFileBtn.textContent = "+ File";
     newFileBtn.title = "New document";
 
+    const restoreBtn = document.createElement("button");
+    restoreBtn.type = "button";
+    restoreBtn.className = "fm-tool-btn fm-action-btn fm-save-btn";
+    restoreBtn.textContent = "Restore";
+    restoreBtn.hidden = true;
+
+    const emptyTrashBtn = document.createElement("button");
+    emptyTrashBtn.type = "button";
+    emptyTrashBtn.className = "fm-tool-btn fm-action-btn fm-danger-btn";
+    emptyTrashBtn.textContent = "Empty Trash";
+    emptyTrashBtn.hidden = true;
+
     const infoBtn = document.createElement("button");
     infoBtn.type = "button";
     infoBtn.className = "fm-tool-btn fm-action-btn";
     infoBtn.textContent = "Properties";
-    infoBtn.title = "Properties & permissions";
+    infoBtn.title = "Properties & permissions (Alt+Enter)";
 
     const hiddenBtn = document.createElement("button");
     hiddenBtn.type = "button";
@@ -160,18 +181,6 @@
     viewToggleBtn.className = "fm-tool-btn fm-action-btn";
     viewToggleBtn.textContent = "List";
     viewToggleBtn.title = "Toggle Grid / List view";
-
-    const restoreBtn = document.createElement("button");
-    restoreBtn.type = "button";
-    restoreBtn.className = "fm-tool-btn fm-action-btn fm-save-btn";
-    restoreBtn.textContent = "Restore";
-    restoreBtn.hidden = true;
-
-    const emptyTrashBtn = document.createElement("button");
-    emptyTrashBtn.type = "button";
-    emptyTrashBtn.className = "fm-tool-btn fm-action-btn fm-danger-btn";
-    emptyTrashBtn.textContent = "Empty Trash";
-    emptyTrashBtn.hidden = true;
 
     toolbar.append(
       navBtns,
@@ -186,30 +195,32 @@
       viewToggleBtn
     );
 
-    // Entries area (full width — files open in real floating Text Editor windows!)
+    // Entries area + overlays
     const entriesWrap = document.createElement("div");
     entriesWrap.className = "fm-entries-wrap";
 
     const entries = document.createElement("div");
     entries.className = "fm-entries grid";
 
-    // Right-click context menu (Ubuntu Nautilus style)
     const contextMenu = document.createElement("div");
     contextMenu.className = "fm-context-menu";
     contextMenu.hidden = true;
 
-    // Centered Properties modal dialog
-    const propsOverlay = document.createElement("div");
-    propsOverlay.className = "fm-props-overlay";
-    propsOverlay.hidden = true;
+    const modalOverlay = document.createElement("div");
+    modalOverlay.className = "fm-props-overlay";
+    modalOverlay.hidden = true;
 
-    const propsCard = document.createElement("div");
-    propsCard.className = "fm-props-card";
-    propsOverlay.appendChild(propsCard);
+    const modalCard = document.createElement("div");
+    modalCard.className = "fm-modal-card";
+    modalOverlay.appendChild(modalCard);
 
-    entriesWrap.append(entries, contextMenu, propsOverlay);
+    // Ubuntu 24.04 Trash Undo toast pill inside folder view
+    const undoToast = document.createElement("div");
+    undoToast.className = "fm-undo-toast";
+    undoToast.hidden = true;
 
-    // Status bar
+    entriesWrap.append(entries, contextMenu, modalOverlay, undoToast);
+
     const statusBar = document.createElement("div");
     statusBar.className = "fm-statusbar";
 
@@ -227,49 +238,232 @@
       statusBar.classList.remove("error");
     }
 
+    function hideUndoToast() {
+      if (undoTimer) {
+        clearTimeout(undoTimer);
+        undoTimer = null;
+      }
+      undoToast.hidden = true;
+      undoToast.textContent = "";
+    }
+
+    function showTrashUndoToast(itemName, trashName) {
+      hideUndoToast();
+      const msg = document.createElement("span");
+      msg.textContent = `“${itemName}” moved to trash`;
+
+      const undoBtn = document.createElement("button");
+      undoBtn.type = "button";
+      undoBtn.className = "fm-undo-btn";
+      undoBtn.textContent = "Undo";
+      undoBtn.addEventListener("click", async () => {
+        hideUndoToast();
+        try {
+          const restored = await fs.restoreFromTrash(trashName);
+          setStatus(`Restored “${itemName}” to ${fs.path.formatPrompt(restored)}.`);
+          render();
+        } catch (err) {
+          setStatus(err.message || "Could not restore item.", true);
+        }
+      });
+
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "fm-undo-close";
+      closeBtn.textContent = "×";
+      closeBtn.setAttribute("aria-label", "Dismiss");
+      closeBtn.addEventListener("click", hideUndoToast);
+
+      undoToast.append(msg, undoBtn, closeBtn);
+      undoToast.hidden = false;
+
+      undoTimer = setTimeout(hideUndoToast, 7000);
+    }
+
     function hideContextMenu() {
       contextMenu.hidden = true;
       contextMenu.textContent = "";
     }
 
-    function showContextMenu(clientX, clientY, items) {
-      contextMenu.textContent = "";
-      items.forEach((item) => {
-        if (item === "sep") {
-          const hr = document.createElement("hr");
-          hr.className = "fm-ctx-sep";
-          contextMenu.appendChild(hr);
-          return;
-        }
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = `fm-ctx-item ${item.danger ? "danger" : ""}`.trim();
-        btn.textContent = item.label;
-        btn.addEventListener("click", (event) => {
-          event.stopPropagation();
-          hideContextMenu();
-          item.action();
-        });
-        contextMenu.appendChild(btn);
-      });
-
-      const wrapRect = entriesWrap.getBoundingClientRect();
-      contextMenu.hidden = false;
-      const menuW = 190;
-      const menuH = Math.max(120, items.length * 32);
-      const x = Math.min(Math.max(4, clientX - wrapRect.left), Math.max(4, wrapRect.width - menuW));
-      const y = Math.min(Math.max(4, clientY - wrapRect.top), Math.max(4, wrapRect.height - menuH));
-      contextMenu.style.left = `${x}px`;
-      contextMenu.style.top = `${y}px`;
+    function closeModal() {
+      modalOverlay.hidden = true;
+      modalCard.textContent = "";
     }
 
-    function closeProperties() {
-      propsOverlay.hidden = true;
-      propsCard.textContent = "";
+    modalOverlay.addEventListener("click", (event) => {
+      if (event.target === modalOverlay) closeModal();
+    });
+
+    /**
+     * Exact Ubuntu 24.04 Nautilus modal dialog (`Cancel` | `Title` | orange `Action`).
+     */
+    function openNameDialog({ title, label, actionLabel, initialValue = "", placeholder = "", onSubmit }) {
+      modalCard.className = "fm-dialog-card";
+      modalCard.textContent = "";
+
+      const header = document.createElement("div");
+      header.className = "fm-dialog-header";
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "fm-dialog-cancel";
+      cancelBtn.textContent = "Cancel";
+      cancelBtn.addEventListener("click", closeModal);
+
+      const titleEl = document.createElement("strong");
+      titleEl.className = "fm-dialog-title";
+      titleEl.textContent = title;
+
+      const submitBtn = document.createElement("button");
+      submitBtn.type = "button";
+      submitBtn.className = "fm-dialog-submit";
+      submitBtn.textContent = actionLabel;
+
+      header.append(cancelBtn, titleEl, submitBtn);
+
+      const body = document.createElement("div");
+      body.className = "fm-dialog-body";
+
+      const fieldLabel = document.createElement("label");
+      fieldLabel.className = "fm-dialog-label";
+      fieldLabel.textContent = label;
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.className = "fm-dialog-input";
+      input.value = initialValue;
+      input.placeholder = placeholder;
+      input.autocomplete = "off";
+      input.spellcheck = false;
+
+      const errLine = document.createElement("div");
+      errLine.className = "fm-dialog-error";
+      errLine.hidden = true;
+
+      body.append(fieldLabel, input, errLine);
+      modalCard.append(header, body);
+      modalOverlay.hidden = false;
+
+      function syncValid() {
+        const val = input.value.trim();
+        submitBtn.disabled = !val;
+        errLine.hidden = true;
+      }
+
+      async function handleConfirm() {
+        const val = input.value.trim();
+        if (!val) return;
+        try {
+          await onSubmit(val);
+          closeModal();
+        } catch (err) {
+          errLine.textContent = err.message || "Operation failed.";
+          errLine.hidden = false;
+          input.focus();
+        }
+      }
+
+      input.addEventListener("input", syncValid);
+      input.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          handleConfirm();
+        } else if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          closeModal();
+        }
+      });
+      submitBtn.addEventListener("click", handleConfirm);
+
+      syncValid();
+      requestAnimationFrame(() => {
+        input.focus();
+        if (initialValue) {
+          const dot = initialValue.lastIndexOf(".");
+          input.setSelectionRange(0, dot > 0 ? dot : initialValue.length);
+        }
+      });
+    }
+
+    /**
+     * Destination folder picker for `Move to…` and `Copy to…`.
+     */
+    function openDestinationPicker({ title, actionLabel, onPick }) {
+      modalCard.className = "fm-dialog-card";
+      modalCard.textContent = "";
+
+      const folders = [
+        { label: "Home", path: "/home/ubuntu", icon: `${YARU_DIR}/home.png` },
+        { label: "Desktop", path: "/home/ubuntu/Desktop", icon: `${YARU_DIR}/folder-desk.png` },
+        { label: "Documents", path: "/home/ubuntu/Documents", icon: `${YARU_DIR}/folder-docs.png` },
+        { label: "Downloads", path: "/home/ubuntu/Downloads", icon: `${YARU_DIR}/folder-dl.png` },
+        { label: "Pictures", path: "/home/ubuntu/Pictures", icon: `${YARU_DIR}/folder-pics.png` },
+        { label: "Syscalls Lab", path: "/home/ubuntu/Documents/syscalls", icon: `${YARU_DIR}/folder.png` },
+      ];
+
+      let chosen = currentPath;
+
+      const header = document.createElement("div");
+      header.className = "fm-dialog-header";
+
+      const cancelBtn = document.createElement("button");
+      cancelBtn.type = "button";
+      cancelBtn.className = "fm-dialog-cancel";
+      cancelBtn.textContent = "Cancel";
+      cancelBtn.addEventListener("click", closeModal);
+
+      const titleEl = document.createElement("strong");
+      titleEl.className = "fm-dialog-title";
+      titleEl.textContent = title;
+
+      const submitBtn = document.createElement("button");
+      submitBtn.type = "button";
+      submitBtn.className = "fm-dialog-submit";
+      submitBtn.textContent = actionLabel;
+      submitBtn.addEventListener("click", async () => {
+        try {
+          await onPick(chosen);
+          closeModal();
+        } catch (err) {
+          setStatus(err.message || "Operation failed.", true);
+          closeModal();
+        }
+      });
+
+      header.append(cancelBtn, titleEl, submitBtn);
+
+      const body = document.createElement("div");
+      body.className = "fm-dialog-body";
+
+      const list = document.createElement("div");
+      list.className = "fm-picker-list";
+
+      const btns = folders.map((f) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = `fm-picker-item ${f.path === chosen ? "selected" : ""}`.trim();
+        b.append(createIconImg(f.icon, "fm-sidebar-icon"));
+        const span = document.createElement("span");
+        span.textContent = `${f.label} (${fs.path.formatPrompt(f.path)})`;
+        b.appendChild(span);
+        b.addEventListener("click", () => {
+          chosen = f.path;
+          btns.forEach((other) => other.classList.remove("selected"));
+          b.classList.add("selected");
+        });
+        list.appendChild(b);
+        return b;
+      });
+
+      body.appendChild(list);
+      modalCard.append(header, body);
+      modalOverlay.hidden = false;
     }
 
     function openProperties(node) {
-      propsCard.textContent = "";
+      modalCard.className = "fm-props-card";
+      modalCard.textContent = "";
 
       const header = document.createElement("div");
       header.className = "fm-props-header";
@@ -278,14 +472,14 @@
       const title = document.createElement("h3");
       title.textContent = node.name;
       const subtitle = document.createElement("span");
-      subtitle.textContent = node.type === "dir" ? "Folder" : "Document / File";
+      subtitle.textContent = node.type === "dir" ? "Folder" : isImageNode(node) ? "Image" : "Document / File";
       titleBox.append(title, subtitle);
       const closeBtn = document.createElement("button");
       closeBtn.type = "button";
       closeBtn.className = "fm-tool-btn";
       closeBtn.textContent = "×";
       closeBtn.setAttribute("aria-label", "Close properties");
-      closeBtn.addEventListener("click", closeProperties);
+      closeBtn.addEventListener("click", closeModal);
       header.append(icon, titleBox, closeBtn);
 
       const modeOctal = (node.mode ?? (node.type === "dir" ? 0o755 : 0o644))
@@ -310,86 +504,163 @@
         dl.append(dt, dd);
       });
 
-      propsCard.append(header, dl);
-      propsOverlay.hidden = false;
+      modalCard.append(header, dl);
+      modalOverlay.hidden = false;
     }
 
-    propsOverlay.addEventListener("click", (event) => {
-      if (event.target === propsOverlay) closeProperties();
-    });
+    function showContextMenu(clientX, clientY, items) {
+      contextMenu.textContent = "";
+      items.forEach((item) => {
+        if (item === "sep") {
+          const hr = document.createElement("hr");
+          hr.className = "fm-ctx-sep";
+          contextMenu.appendChild(hr);
+          return;
+        }
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `fm-ctx-item ${item.danger ? "danger" : ""}`.trim();
+        btn.disabled = Boolean(item.disabled);
+
+        const labelSpan = document.createElement("span");
+        labelSpan.textContent = item.label;
+        btn.appendChild(labelSpan);
+
+        if (item.shortcut) {
+          const hint = document.createElement("span");
+          hint.className = "fm-ctx-shortcut";
+          hint.textContent = item.shortcut;
+          btn.appendChild(hint);
+        }
+
+        if (!item.disabled) {
+          btn.addEventListener("click", (event) => {
+            event.stopPropagation();
+            hideContextMenu();
+            item.action();
+          });
+        }
+        contextMenu.appendChild(btn);
+      });
+
+      const wrapRect = entriesWrap.getBoundingClientRect();
+      contextMenu.hidden = false;
+      const menuW = 240;
+      const menuH = Math.min(wrapRect.height - 8, items.length * 30 + 18);
+      const x = Math.min(Math.max(4, clientX - wrapRect.left), Math.max(4, wrapRect.width - menuW));
+      const y = Math.min(Math.max(4, clientY - wrapRect.top), Math.max(4, wrapRect.height - menuH));
+      contextMenu.style.left = `${x}px`;
+      contextMenu.style.top = `${y}px`;
+    }
+
+    function isTrashView() {
+      return currentPath === fs.TRASH_FILES_DIR;
+    }
 
     function openNode(node) {
       if (node.type === "dir") {
         navigateTo(node.path);
         return;
       }
-
+      if (isImageNode(node)) {
+        if (onOpenImage) onOpenImage(node.path);
+        return;
+      }
       const isBinary =
         typeof node.content === "string" && node.content.startsWith("#!ubuntu-web-bin\n");
       if (isBinary) {
-        setStatus(`Compiled executable "${node.name}" — run ./${node.name} in Terminal.`);
+        setStatus(`Compiled executable “${node.name}” — run ./${node.name} in Terminal.`);
         if (onOpenTerminal) onOpenTerminal(fs.path.dirname(node.path));
         return;
       }
-
-      if (onOpenFile) {
-        onOpenFile(node.path);
-      }
+      if (onOpenFile) onOpenFile(node.path);
     }
 
-    async function createNewFolder() {
-      const requested = window.prompt("New folder name:", "New Folder");
-      if (requested === null) return;
-      try {
-        const clean = requested.trim();
-        const created = await fs.mkdir(fs.path.join(currentPath, clean), { cwd: "/" });
-        selectedName = created.name;
-        setStatus(`Created folder "${created.name}".`);
-        render();
-      } catch (err) {
-        setStatus(err.message || "Could not create folder.", true);
-      }
+    function promptNewFolder() {
+      openNameDialog({
+        title: "New Folder",
+        label: "Folder Name",
+        actionLabel: "Create",
+        onSubmit: async (name) => {
+          const created = await fs.mkdir(fs.path.join(currentPath, name), { cwd: "/" });
+          selectedName = created.name;
+          setStatus(`Created folder “${created.name}”.`);
+          render();
+        },
+      });
     }
 
-    async function createNewFile() {
-      const requested = window.prompt("New file name (e.g. main.c, notes.txt):", "untitled.txt");
-      if (requested === null) return;
+    function promptNewFile() {
+      openNameDialog({
+        title: "New File",
+        label: "File Name",
+        actionLabel: "Create",
+        placeholder: "e.g. main.c, notes.txt",
+        onSubmit: async (name) => {
+          if (name.includes("/")) {
+            throw new fs.FSError("EINVAL", "File name cannot contain '/'.");
+          }
+          const targetPath = fs.path.join(currentPath, name);
+          if (fs.exists(targetPath, "/")) {
+            throw new fs.FSError("EEXIST", `‘${name}’ already exists.`);
+          }
+          const created = await fs.writeFile(targetPath, "", "/");
+          selectedName = created.name;
+          setStatus(`Created file “${created.name}”.`);
+          render();
+          if (onOpenFile) onOpenFile(created.path);
+        },
+      });
+    }
+
+    function promptRename(node) {
+      openNameDialog({
+        title: "Rename",
+        label: node.type === "dir" ? "Folder Name" : "File Name",
+        actionLabel: "Rename",
+        initialValue: node.name,
+        onSubmit: async (nextName) => {
+          const renamed = await fs.rename(node.path, nextName, "/");
+          selectedName = renamed.name;
+          setStatus(`Renamed to “${renamed.name}”.`);
+          render();
+        },
+      });
+    }
+
+    async function pasteInto(targetDir) {
+      if (!clipboard) return;
       try {
-        const clean = requested.trim();
-        if (!clean || clean.includes("/")) {
-          throw new fs.FSError("EINVAL", "Enter a valid file name without '/'.");
+        if (!fs.exists(clipboard.path, "/")) {
+          clipboard = null;
+          setStatus("Clipboard item no longer exists.", true);
+          return;
         }
-        const targetPath = fs.path.join(currentPath, clean);
-        if (fs.exists(targetPath, "/")) {
-          throw new fs.FSError("EEXIST", `'${clean}' already exists.`);
+        if (clipboard.mode === "cut") {
+          await fs.move(clipboard.path, targetDir, "/");
+          setStatus(`Moved “${clipboard.name}” to ${fs.path.formatPrompt(targetDir)}.`);
+          clipboard = null;
+        } else {
+          let destPath = fs.path.join(targetDir, clipboard.name);
+          if (fs.exists(destPath, "/")) {
+            const dot = clipboard.name.lastIndexOf(".");
+            let c = 2;
+            while (fs.exists(destPath, "/")) {
+              const alt =
+                dot > 0
+                  ? `${clipboard.name.slice(0, dot)} (copy ${c})${clipboard.name.slice(dot)}`
+                  : `${clipboard.name} (copy ${c})`;
+              destPath = fs.path.join(targetDir, alt);
+              c += 1;
+            }
+          }
+          await fs.copy(clipboard.path, destPath, { cwd: "/", recursive: clipboard.type === "dir" });
+          setStatus(`Copied “${clipboard.name}” to ${fs.path.formatPrompt(targetDir)}.`);
         }
-        const created = await fs.writeFile(targetPath, "", "/");
-        selectedName = created.name;
-        setStatus(`Created file "${created.name}".`);
-        render();
-        if (onOpenFile) onOpenFile(created.path);
-      } catch (err) {
-        setStatus(err.message || "Could not create file.", true);
-      }
-    }
-
-    async function renameSelected() {
-      if (!selectedName) return;
-      const requested = window.prompt(`Rename "${selectedName}" to:`, selectedName);
-      if (requested === null || requested.trim() === selectedName) return;
-      const oldPath = fs.path.join(currentPath, selectedName);
-      try {
-        const renamed = await fs.rename(oldPath, requested, "/");
-        selectedName = renamed.name;
-        setStatus(`Renamed to "${renamed.name}".`);
         render();
       } catch (err) {
-        setStatus(err.message || "Could not rename item.", true);
+        setStatus(err.message || "Paste failed.", true);
       }
-    }
-
-    function isTrashView() {
-      return currentPath === fs.TRASH_FILES_DIR;
     }
 
     async function deleteSelected() {
@@ -398,14 +669,15 @@
       try {
         if (isTrashView()) {
           const confirmed = window.confirm(
-            `Permanently delete "${selectedName}"? This cannot be undone.`
+            `Permanently delete “${selectedName}”? This cannot be undone.`
           );
           if (!confirmed) return;
           await fs.deleteFromTrash(selectedName);
-          setStatus(`Permanently deleted "${selectedName}".`);
+          setStatus(`Permanently deleted “${selectedName}”.`);
         } else {
-          await fs.moveToTrash(targetPath, "/");
-          setStatus(`Moved "${selectedName}" to Trash.`);
+          const itemName = selectedName;
+          const trashName = await fs.moveToTrash(targetPath, "/");
+          showTrashUndoToast(itemName, trashName);
         }
         selectedName = null;
         render();
@@ -418,7 +690,7 @@
       if (!selectedName || !isTrashView()) return;
       try {
         const restoredTo = await fs.restoreFromTrash(selectedName);
-        setStatus(`Restored "${selectedName}" to ${fs.path.formatPrompt(restoredTo)}.`);
+        setStatus(`Restored “${selectedName}” to ${fs.path.formatPrompt(restoredTo)}.`);
         selectedName = null;
         render();
       } catch (err) {
@@ -454,7 +726,7 @@
           const node = fs.stat(targetPath, "/");
           const meta =
             node.type === "dir" ? "Folder" : `File · ${fs.formatSize(node.size || 0)}`;
-          statusBar.textContent = `"${node.name}" selected (${meta}) · Double-click to open · ${getStorageLabel()}`;
+          statusBar.textContent = `“${node.name}” selected (${meta}) · ${getStorageLabel()}`;
           return;
         }
       }
@@ -576,11 +848,12 @@
         entries.appendChild(empty);
       } else {
         visible.forEach((node) => {
+          const isCut = clipboard && clipboard.mode === "cut" && clipboard.path === node.path;
           const btn = document.createElement("button");
           btn.type = "button";
-          btn.className = `fm-entry ${selectedName === node.name ? "selected" : ""}`.trim();
+          btn.className = `fm-entry ${selectedName === node.name ? "selected" : ""} ${isCut ? "cut-pending" : ""}`.trim();
 
-          const icon = createIconImg(getNodeIconPath(node), "fm-entry-icon");
+          const icon = createIconImg(getNodeIconPath(node), isImageNode(node) ? "fm-entry-icon fm-thumb" : "fm-entry-icon");
           const nameSpan = document.createElement("span");
           nameSpan.className = "fm-entry-name";
           nameSpan.textContent = node.name;
@@ -590,8 +863,7 @@
           if (viewMode === "list") {
             const meta = document.createElement("span");
             meta.className = "fm-entry-meta";
-            meta.textContent =
-              node.type === "dir" ? "Folder" : fs.formatSize(node.size || 0);
+            meta.textContent = node.type === "dir" ? "Folder" : fs.formatSize(node.size || 0);
             btn.appendChild(meta);
           }
 
@@ -607,11 +879,8 @@
             event.stopPropagation();
             hideContextMenu();
             clearStatusOverride();
-            if (inTrash) {
-              openProperties(node);
-            } else {
-              openNode(node);
-            }
+            if (inTrash) openProperties(node);
+            else openNode(node);
           });
 
           btn.addEventListener("contextmenu", (event) => {
@@ -619,23 +888,83 @@
             event.stopPropagation();
             selectedName = node.name;
             render();
+
             if (inTrash) {
               showContextMenu(event.clientX, event.clientY, [
                 { label: "Restore from Trash", action: restoreSelected },
                 { label: "Delete Permanently", danger: true, action: deleteSelected },
                 "sep",
-                { label: "Properties", action: () => openProperties(node) },
+                { label: "Properties", shortcut: "Alt+Return", action: () => openProperties(node) },
               ]);
-            } else {
-              showContextMenu(event.clientX, event.clientY, [
-                { label: node.type === "dir" ? "Open" : "Open with Text Editor", action: () => openNode(node) },
-                "sep",
-                { label: "Rename…", action: renameSelected },
-                { label: "Move to Trash", danger: true, action: deleteSelected },
-                "sep",
-                { label: "Properties", action: () => openProperties(node) },
-              ]);
+              return;
             }
+
+            const menuItems = [
+              { label: "Open", shortcut: "›", action: () => openNode(node) },
+              "sep",
+              {
+                label: "Cut",
+                shortcut: "Ctrl+X",
+                action: () => {
+                  clipboard = { mode: "cut", path: node.path, name: node.name, type: node.type };
+                  setStatus(`Cut “${node.name}” — press Ctrl+V or Paste to move.`);
+                  render();
+                },
+              },
+              {
+                label: "Copy",
+                shortcut: "Ctrl+C",
+                action: () => {
+                  clipboard = { mode: "copy", path: node.path, name: node.name, type: node.type };
+                  setStatus(`Copied “${node.name}”.`);
+                },
+              },
+              {
+                label: "Move to…",
+                action: () =>
+                  openDestinationPicker({
+                    title: `Move “${node.name}”`,
+                    actionLabel: "Move",
+                    onPick: async (dest) => {
+                      await fs.move(node.path, dest, "/");
+                      setStatus(`Moved “${node.name}” to ${fs.path.formatPrompt(dest)}.`);
+                      render();
+                    },
+                  }),
+              },
+              {
+                label: "Copy to…",
+                action: () =>
+                  openDestinationPicker({
+                    title: `Copy “${node.name}”`,
+                    actionLabel: "Copy",
+                    onPick: async (dest) => {
+                      await fs.copy(node.path, dest, { cwd: "/", recursive: node.type === "dir" });
+                      setStatus(`Copied “${node.name}” to ${fs.path.formatPrompt(dest)}.`);
+                      render();
+                    },
+                  }),
+              },
+              "sep",
+              { label: "Rename…", shortcut: "F2", action: () => promptRename(node) },
+              {
+                label: "Paste Into Folder",
+                disabled: !(clipboard && node.type === "dir"),
+                action: () => pasteInto(node.path),
+              },
+              { label: "Move to Trash", shortcut: "Delete", danger: true, action: deleteSelected },
+              "sep",
+              {
+                label: "Open in Terminal",
+                action: () => {
+                  if (onOpenTerminal) onOpenTerminal(node.type === "dir" ? node.path : currentPath);
+                },
+              },
+              "sep",
+              { label: "Properties", shortcut: "Alt+Return", action: () => openProperties(node) },
+            ];
+
+            showContextMenu(event.clientX, event.clientY, menuItems);
           });
 
           entries.appendChild(btn);
@@ -696,8 +1025,8 @@
       if (fs.exists(targetPath, "/")) openProperties(fs.stat(targetPath, "/"));
     });
 
-    newFolderBtn.addEventListener("click", createNewFolder);
-    newFileBtn.addEventListener("click", createNewFile);
+    newFolderBtn.addEventListener("click", promptNewFolder);
+    newFileBtn.addEventListener("click", promptNewFile);
     restoreBtn.addEventListener("click", restoreSelected);
     emptyTrashBtn.addEventListener("click", emptyAllTrash);
 
@@ -713,13 +1042,15 @@
       event.stopPropagation();
       if (isTrashView()) {
         showContextMenu(event.clientX, event.clientY, [
-          { label: "Empty Trash", danger: true, action: emptyAllTrash },
+          { label: "Empty Trash", danger: true, disabled: fs.getTrashCount() === 0, action: emptyAllTrash },
         ]);
         return;
       }
       showContextMenu(event.clientX, event.clientY, [
-        { label: "New Folder…", action: createNewFolder },
-        { label: "New Document…", action: createNewFile },
+        { label: "New Folder…", action: promptNewFolder },
+        { label: "New File…", action: promptNewFile },
+        "sep",
+        { label: "Paste", shortcut: "Ctrl+V", disabled: !clipboard, action: () => pasteInto(currentPath) },
         "sep",
         {
           label: "Open in Terminal",
@@ -729,6 +1060,7 @@
         },
         {
           label: showHidden ? "Hide Hidden Files" : "Show Hidden Files",
+          shortcut: "Ctrl+H",
           action: () => {
             showHidden = !showHidden;
             render();
@@ -738,11 +1070,31 @@
     });
 
     app.addEventListener("keydown", (event) => {
-      if (event.target === searchInput) return;
-      if (event.ctrlKey && event.key.toLowerCase() === "h") {
+      if (event.target === searchInput || !modalOverlay.hidden) return;
+      const key = event.key.toLowerCase();
+
+      if (event.ctrlKey && key === "h") {
         event.preventDefault();
         showHidden = !showHidden;
         render();
+      } else if (event.ctrlKey && key === "x" && selectedName && !isTrashView()) {
+        event.preventDefault();
+        const node = fs.stat(fs.path.join(currentPath, selectedName), "/");
+        clipboard = { mode: "cut", path: node.path, name: node.name, type: node.type };
+        setStatus(`Cut “${node.name}”.`);
+        render();
+      } else if (event.ctrlKey && key === "c" && selectedName && !isTrashView()) {
+        event.preventDefault();
+        const node = fs.stat(fs.path.join(currentPath, selectedName), "/");
+        clipboard = { mode: "copy", path: node.path, name: node.name, type: node.type };
+        setStatus(`Copied “${node.name}”.`);
+      } else if (event.ctrlKey && key === "v" && clipboard && !isTrashView()) {
+        event.preventDefault();
+        pasteInto(currentPath);
+      } else if (event.altKey && event.key === "Enter" && selectedName) {
+        event.preventDefault();
+        const p = fs.path.join(currentPath, selectedName);
+        if (fs.exists(p, "/")) openProperties(fs.stat(p, "/"));
       } else if (event.key === "Enter" && selectedName) {
         const p = fs.path.join(currentPath, selectedName);
         if (fs.exists(p, "/")) openNode(fs.stat(p, "/"));
@@ -750,20 +1102,24 @@
         event.preventDefault();
         forwardStack.push(currentPath);
         navigateTo(backStack.pop(), false);
-      } else if (event.key === "F2" && selectedName) {
+      } else if (event.key === "F2" && selectedName && !isTrashView()) {
         event.preventDefault();
-        renameSelected();
+        const node = fs.stat(fs.path.join(currentPath, selectedName), "/");
+        promptRename(node);
       } else if (event.key === "Delete" && selectedName) {
         event.preventDefault();
         deleteSelected();
       } else if (event.key === "Escape") {
         hideContextMenu();
-        closeProperties();
+        closeModal();
       }
     });
 
     const unsubscribe = fs.onChange(() => render());
-    app._onWindowClose = unsubscribe;
+    app._onWindowClose = () => {
+      hideUndoToast();
+      unsubscribe();
+    };
     app._filesApi = { navigateTo };
 
     render();

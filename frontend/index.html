@@ -11,6 +11,7 @@
     <script src="windowManager.js" defer></script>
     <script src="apps/terminal.js" defer></script>
     <script src="apps/textEditor.js" defer></script>
+    <script src="apps/imageViewer.js" defer></script>
     <script src="apps/files.js" defer></script>
     <script src="apps/settings.js" defer></script>
     <script src="app.js" defer></script>
@@ -180,7 +181,7 @@
           </div>
 
           <div class="qs-header-actions">
-            <button class="qs-circle-btn" type="button" title="Screenshot (Design only)" aria-label="Screenshot" data-decorative="true">
+            <button id="qs-screenshot-btn" class="qs-circle-btn qs-circle-active" type="button" title="Take Screenshot" aria-label="Take Screenshot">
               <svg class="qs-icon" viewBox="0 0 16 16" aria-hidden="true">
                 <path d="M2.5 5.5V3.5a1 1 0 0 1 1-1h2M10.5 2.5h2a1 1 0 0 1 1 1v2M13.5 10.5v2a1 1 0 0 1-1 1h-2M5.5 13.5h-2a1 1 0 0 1-1-1v-2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" />
                 <circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.3" />
@@ -272,6 +273,68 @@
           </button>
         </div>
       </section>
+
+      <!-- Ubuntu 24.04 Screenshot Overlay -->
+      <section
+        id="screenshot-overlay"
+        class="screenshot-overlay"
+        aria-label="Screenshot tool"
+        hidden
+      >
+        <div id="ss-selection-box" class="ss-selection-box">
+          <div class="ss-handle ss-nw" data-handle="nw"></div>
+          <div class="ss-handle ss-ne" data-handle="ne"></div>
+          <div class="ss-handle ss-sw" data-handle="sw"></div>
+          <div class="ss-handle ss-se" data-handle="se"></div>
+        </div>
+
+        <div class="ss-panel">
+          <button id="ss-close-btn" class="ss-close-btn" type="button" aria-label="Close screenshot tool">×</button>
+
+          <div class="ss-modes">
+            <button class="ss-mode-btn active" type="button" data-ss-mode="selection">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 9V5h4M15 5h4v4M19 15v4h-4M9 19H5v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="3 2" />
+              </svg>
+              <span>Selection</span>
+            </button>
+            <button class="ss-mode-btn" type="button" data-ss-mode="screen">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
+                <path d="M8 20h8M12 16v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+              <span>Screen</span>
+            </button>
+            <button class="ss-mode-btn" type="button" data-ss-mode="window">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="5" width="11" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="2" />
+                <rect x="10" y="10" width="11" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="2" />
+              </svg>
+              <span>Window</span>
+            </button>
+          </div>
+
+          <div class="ss-bottom-row">
+            <div class="ss-media-pill" aria-hidden="true">
+              <span class="ss-media-opt active">
+                <svg viewBox="0 0 16 16"><rect x="2" y="4.5" width="12" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8.5" r="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 4.5l1-1.6h3l1 1.6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+              </span>
+              <span class="ss-media-opt">
+                <svg viewBox="0 0 16 16"><rect x="2" y="4.5" width="8.5" height="7" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.5 7l3.5-2v6l-3.5-2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+              </span>
+            </div>
+
+            <button id="ss-shutter-btn" class="ss-shutter-btn" type="button" aria-label="Capture screenshot" title="Capture (saves to Pictures)"></button>
+
+            <span class="ss-pointer-indicator" aria-hidden="true">
+              <svg viewBox="0 0 16 16"><path d="M4 2l8 5.5-3.4.8L6.8 12 4 2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Subtle global toast (used for screenshot saved notification) -->
+      <div id="desktop-toast" class="desktop-toast" hidden></div>
 
       <!-- Main Area: Left Dock + Desktop Workspace -->
       <div id="desktop-body">

@@ -32,6 +32,14 @@ const overviewSearchResults = document.getElementById("overview-search-results")
 const overviewWindowsGrid = document.getElementById("overview-windows-grid");
 const overviewWsMain = document.getElementById("overview-ws-main");
 
+const qsScreenshotBtn = document.getElementById("qs-screenshot-btn");
+const screenshotOverlay = document.getElementById("screenshot-overlay");
+const ssSelectionBox = document.getElementById("ss-selection-box");
+const ssCloseBtn = document.getElementById("ss-close-btn");
+const ssShutterBtn = document.getElementById("ss-shutter-btn");
+const ssModeBtns = document.querySelectorAll(".ss-mode-btn[data-ss-mode]");
+const desktopToast = document.getElementById("desktop-toast");
+
 const showAppsBtn = document.getElementById("show-apps-btn");
 const appLauncher = document.getElementById("app-launcher");
 const launcherButtons = document.querySelectorAll(".launcher-item[data-launch-app]");
@@ -131,7 +139,263 @@ function closeAllOverlays() {
   setCalendarOpen(false);
   setActivitiesOpen(false);
   setLauncherOpen(false);
+  if (screenshotOverlay) screenshotOverlay.hidden = true;
   if (desktopCtxMenu) desktopCtxMenu.hidden = true;
+}
+
+/**
+ * Ubuntu 24.04 Screenshot tool: interactive Selection/Screen/Window overlay
+ * that renders a PNG snapshot of the desktop & saves it to ~/Pictures/.
+ */
+function setupScreenshotTool() {
+  if (!qsScreenshotBtn || !screenshotOverlay) return;
+
+  let mode = "selection";
+  let sel = { x: 220, y: 120, w: 420, h: 260 };
+
+  function applySelectionBox() {
+    if (mode === "screen") {
+      ssSelectionBox.style.left = "0px";
+      ssSelectionBox.style.top = "0px";
+      ssSelectionBox.style.width = "100%";
+      ssSelectionBox.style.height = "100%";
+      ssSelectionBox.classList.add("is-full");
+      return;
+    }
+    ssSelectionBox.classList.remove("is-full");
+    ssSelectionBox.style.left = `${sel.x}px`;
+    ssSelectionBox.style.top = `${sel.y}px`;
+    ssSelectionBox.style.width = `${sel.w}px`;
+    ssSelectionBox.style.height = `${sel.h}px`;
+  }
+
+  function setMode(nextMode) {
+    mode = nextMode;
+    ssModeBtns.forEach((b) => b.classList.toggle("active", b.dataset.ssMode === mode));
+    if (mode === "window" && windowManager) {
+      const wins = windowManager.getOpenWindows().filter((w) => !w.minimized);
+      const targetWin = wins.find((w) => w.focused) || wins[0];
+      if (targetWin) {
+        const el = document.querySelector(`.window[data-app="${targetWin.id}"]`);
+        if (el) {
+          const r = el.getBoundingClientRect();
+          sel = { x: r.left, y: r.top, w: r.width, h: r.height };
+        }
+      }
+    }
+    applySelectionBox();
+  }
+
+  function openTool() {
+    closeAllOverlays();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const w = Math.min(440, Math.round(vw * 0.45));
+    const h = Math.min(280, Math.round(vh * 0.42));
+    sel = { x: Math.round((vw - w) / 2), y: Math.round((vh - h) / 2 - 40), w, h };
+    setMode("selection");
+    screenshotOverlay.hidden = false;
+  }
+
+  qsScreenshotBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openTool();
+  });
+
+  ssCloseBtn.addEventListener("click", () => {
+    screenshotOverlay.hidden = true;
+  });
+
+  screenshotOverlay.addEventListener("click", (event) => {
+    event.stopPropagation();
+  });
+
+  ssModeBtns.forEach((btn) => {
+    btn.addEventListener("click", () => setMode(btn.dataset.ssMode));
+  });
+
+  // Drag / resize selection rectangle with the 4 corner circles
+  ssSelectionBox.addEventListener("pointerdown", (event) => {
+    if (mode === "screen") return;
+    const handle = event.target.dataset ? event.target.dataset.handle : null;
+    const startX = event.clientX;
+    const startY = event.clientY;
+    const start = { ...sel };
+    ssSelectionBox.setPointerCapture(event.pointerId);
+
+    function onMove(me) {
+      const dx = me.clientX - startX;
+      const dy = me.clientY - startY;
+      if (!handle) {
+        sel.x = Math.max(0, Math.min(window.innerWidth - start.w, start.x + dx));
+        sel.y = Math.max(0, Math.min(window.innerHeight - start.h, start.y + dy));
+      } else {
+        let { x, y, w, h } = start;
+        if (handle.includes("e")) w = Math.max(80, Math.min(window.innerWidth - x, start.w + dx));
+        if (handle.includes("s")) h = Math.max(60, Math.min(window.innerHeight - y, start.h + dy));
+        if (handle.includes("w")) {
+          const right = start.x + start.w;
+          w = Math.max(80, Math.min(right, start.w - dx));
+          x = right - w;
+        }
+        if (handle.includes("n")) {
+          const bottom = start.y + start.h;
+          h = Math.max(60, Math.min(bottom, start.h - dy));
+          y = bottom - h;
+        }
+        sel = { x, y, w, h };
+      }
+      applySelectionBox();
+    }
+
+    function onUp(ue) {
+      if (ssSelectionBox.hasPointerCapture(ue.pointerId)) {
+        ssSelectionBox.releasePointerCapture(ue.pointerId);
+      }
+      ssSelectionBox.removeEventListener("pointermove", onMove);
+      ssSelectionBox.removeEventListener("pointerup", onUp);
+    }
+
+    ssSelectionBox.addEventListener("pointermove", onMove);
+    ssSelectionBox.addEventListener("pointerup", onUp);
+  });
+
+  // Capture desktop snapshot via HTML5 canvas & save into ~/Pictures/
+  function captureDesktopCanvas(cropRect) {
+    return new Promise((resolve) => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const full = document.createElement("canvas");
+      full.width = vw;
+      full.height = vh;
+      const ctx = full.getContext("2d");
+
+      const finishDraw = () => {
+        // Draw top bar
+        ctx.fillStyle = "#0c0c0d";
+        ctx.fillRect(0, 0, vw, 28);
+        ctx.fillStyle = "#f5f5f5";
+        ctx.font = "500 13px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText(clockElement ? clockElement.textContent : "", vw / 2, 19);
+
+        // Draw left dock
+        ctx.fillStyle = "rgba(24, 24, 26, 0.88)";
+        ctx.fillRect(0, 28, 64, vh - 28);
+
+        // Draw visible windows (ordered by z-index)
+        const winEls = Array.from(document.querySelectorAll(".window:not(.minimized)"))
+          .sort((a, b) => (parseInt(a.style.zIndex, 10) || 0) - (parseInt(b.style.zIndex, 10) || 0));
+
+        winEls.forEach((winEl) => {
+          const r = winEl.getBoundingClientRect();
+          const isTerm = winEl.dataset.app === "terminal";
+          const isDark = getCurrentTheme() === "dark";
+          ctx.fillStyle = isTerm ? "#300a24" : isDark ? "#242426" : "#fafafa";
+          ctx.fillRect(r.left, r.top, r.width, r.height);
+
+          ctx.fillStyle = isDark ? "#323236" : "#ebebee";
+          ctx.fillRect(r.left, r.top, r.width, 38);
+
+          const titleText = winEl.querySelector(".window-title")?.textContent || winEl.dataset.app;
+          ctx.fillStyle = isDark ? "#f2f2f5" : "#222226";
+          ctx.font = "600 13px sans-serif";
+          ctx.textAlign = "left";
+          ctx.fillText(titleText, r.left + 14, r.top + 24);
+
+          ctx.strokeStyle = isDark ? "rgba(255,255,255,0.18)" : "rgba(0,0,0,0.18)";
+          ctx.strokeRect(r.left, r.top, r.width, r.height);
+
+          // Sample visible text lines inside Terminal or Text Editor
+          if (isTerm) {
+            ctx.fillStyle = "#eeeeec";
+            ctx.font = "13px monospace";
+            const activePane = winEl.querySelector(".terminal-pane:not([hidden])");
+            if (activePane) {
+              const lines = Array.from(activePane.querySelectorAll(".term-line"))
+                .slice(-16)
+                .map((l) => l.textContent || "");
+              lines.forEach((ln, idx) => {
+                ctx.fillText(ln.slice(0, Math.floor((r.width - 28) / 8)), r.left + 14, r.top + 60 + idx * 19);
+              });
+            }
+          } else {
+            const ta = winEl.querySelector("textarea");
+            if (ta) {
+              ctx.fillStyle = isDark ? "#f2f2f5" : "#222226";
+              ctx.font = "12.5px monospace";
+              ta.value.split("\n").slice(0, 18).forEach((ln, idx) => {
+                ctx.fillText(ln.slice(0, Math.floor((r.width - 28) / 8)), r.left + 14, r.top + 96 + idx * 18);
+              });
+            }
+          }
+        });
+
+        // Crop to requested region
+        const out = document.createElement("canvas");
+        out.width = Math.max(1, Math.round(cropRect.w));
+        out.height = Math.max(1, Math.round(cropRect.h));
+        out.getContext("2d").drawImage(
+          full,
+          cropRect.x,
+          cropRect.y,
+          cropRect.w,
+          cropRect.h,
+          0,
+          0,
+          out.width,
+          out.height
+        );
+        resolve(out.toDataURL("image/png"));
+      };
+
+      // Draw background gradient + active wallpaper image if loadable
+      const isDark = getCurrentTheme() === "dark";
+      const grad = ctx.createRadialGradient(vw * 0.88, vh * 0.92, 40, vw * 0.5, vh * 0.5, vw * 0.8);
+      if (isDark) {
+        grad.addColorStop(0, "#2c2c2e");
+        grad.addColorStop(1, "#111112");
+      } else {
+        grad.addColorStop(0, "#a83c2b");
+        grad.addColorStop(0.55, "#5e2750");
+        grad.addColorStop(1, "#2c001e");
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, vw, vh);
+
+      const wpImg = new Image();
+      wpImg.onload = () => {
+        ctx.drawImage(wpImg, 0, 0, vw, vh);
+        finishDraw();
+      };
+      wpImg.onerror = finishDraw;
+      wpImg.src = isDark
+        ? "assets/images/wallpaper-dark.jpg"
+        : "assets/images/wallpaper-light.jpg";
+    });
+  }
+
+  ssShutterBtn.addEventListener("click", async () => {
+    const crop =
+      mode === "screen"
+        ? { x: 0, y: 0, w: window.innerWidth, h: window.innerHeight }
+        : { ...sel };
+
+    screenshotOverlay.hidden = true;
+    const dataUrl = await captureDesktopCanvas(crop);
+
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}-${pad(now.getMinutes())}-${pad(now.getSeconds())}`;
+    const targetPath = `${fs.HOME_PATH}/Pictures/Screenshot from ${stamp}.png`;
+
+    try {
+      await fs.writeFile(targetPath, dataUrl, "/");
+      showDesktopToast(`Screenshot saved to Pictures: Screenshot from ${stamp}.png`);
+    } catch (err) {
+      showDesktopToast(`Screenshot failed: ${err.message}`);
+    }
+  });
 }
 
 // Calendar state & renderer (matching Ubuntu 24.04 Date/Notifications popover)
@@ -364,6 +628,34 @@ function openTrashInFiles() {
 /**
  * Opens any file in its own floating Ubuntu Text Editor window (Nautilus behavior).
  */
+let toastTimer = null;
+function showDesktopToast(text) {
+  if (!desktopToast) return;
+  if (toastTimer) clearTimeout(toastTimer);
+  desktopToast.textContent = text;
+  desktopToast.hidden = false;
+  toastTimer = setTimeout(() => {
+    desktopToast.hidden = true;
+  }, 3600);
+}
+
+function openImageViewer(filePath) {
+  if (!windowManager) return;
+  const winId = `image:${filePath}`;
+  const baseName = fs.path.basename(filePath);
+  windowManager.openDynamicWindow(winId, {
+    title: `${baseName} — Image Viewer`,
+    icon: "assets/icons/yaru/folder-pics.png",
+    width: 720,
+    height: 480,
+    createContent: () =>
+      window.UbuntuApps.createImageViewerApp({
+        fs,
+        filePath,
+      }),
+  });
+}
+
 function openFileInEditor(filePath) {
   if (!windowManager) return;
   const winId = `editor:${filePath}`;
@@ -410,6 +702,7 @@ const APPS = {
       const el = window.UbuntuApps.createFilesApp({
         fs,
         onOpenFile: openFileInEditor,
+        onOpenImage: openImageViewer,
         onOpenTerminal: () => windowManager && windowManager.openApp("terminal"),
       });
       filesController = el._filesApi || null;
@@ -669,6 +962,7 @@ async function bootDesktop() {
   setupQuickSettings();
   setupCalendarAndNotifications();
   setupActivitiesOverview();
+  setupScreenshotTool();
   await fs.init();
   setupDesktopApps();
 }
