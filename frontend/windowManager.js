@@ -518,11 +518,70 @@
 
     return {
       openApp,
+      /**
+       * Opens (or focuses) a standalone dynamic window (e.g. a Text Editor window per file).
+       */
+      openDynamicWindow(winId, config) {
+        const existing = openWindows.get(winId);
+        if (existing) {
+          if (existing.minimized) restoreWindow(winId);
+          else focusWindow(winId);
+          return existing;
+        }
+
+        const { el, titleBar, destroyCleanup } = createWindowElement(winId, config);
+        const win = {
+          appId: winId,
+          element: el,
+          maximized: false,
+          minimized: false,
+          restoreBounds: null,
+          destroyCleanup,
+        };
+
+        const initialBounds = computeInitialBounds(config);
+        applyBounds(el, initialBounds);
+        windowLayer.appendChild(el);
+        openWindows.set(winId, win);
+
+        setupDrag(win, titleBar);
+        setupResizeHandles(win);
+        focusWindow(winId);
+        return win;
+      },
+      setWindowTitle(winId, nextTitle) {
+        const win = openWindows.get(winId);
+        if (!win) return;
+        const titleEl = win.element.querySelector(".window-title");
+        if (titleEl) titleEl.textContent = nextTitle;
+        win.element.setAttribute("aria-label", nextTitle);
+      },
       closeWindow,
       minimizeWindow,
       restoreWindow,
       toggleMaximize,
       focusWindow,
+      getOpenWindows() {
+        const list = [];
+        openWindows.forEach((win, id) => {
+          const titleEl = win.element.querySelector(".window-title");
+          const iconEl = win.element.querySelector(".window-title-icon");
+          list.push({
+            id,
+            title: titleEl ? titleEl.textContent : id,
+            icon: iconEl ? iconEl.getAttribute("src") : "",
+            minimized: win.minimized,
+            focused: focusedAppId === id && !win.minimized,
+          });
+        });
+        return list;
+      },
+      restoreOrFocus(winId) {
+        const win = openWindows.get(winId);
+        if (!win) return;
+        if (win.minimized) restoreWindow(winId);
+        else focusWindow(winId);
+      },
     };
   }
 

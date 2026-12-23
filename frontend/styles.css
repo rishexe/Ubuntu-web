@@ -54,6 +54,17 @@
 
   --font-ui: "Ubuntu", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-mono: "Ubuntu Mono", "Cascadia Mono", "Consolas", monospace;
+
+  /* Official Ubuntu 24.04 Yaru cursors (exact 24x24 inline PNG + hotspots) */
+  --cursor-default: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACRElEQVR42q3WvatSYRwH8K/XsjcbeqFuN9LOYBgIgoKDL4giIYiCCJko6iUnFzf/CcnBMWxub9CD4KYImoOLYLo4mGBCqIiXBn/xyDlh93QvnjzCF/QZfp/j8/J7DogILABUYsQxJbJf/ASAWohKaYAV10yn0wCA2wBusjFFAOHpbwC4t91uN/1+P8y+K4WIACv2iIhotVpt2u32WwBaJRAR0AB4zoBQKESLxeKi1WpFlUBE4BYAHQN0Oh2Fw2FaLpcXzWbz3bGIBOA4bpdIJKIIIgEMBsOfRKPRoxEJYDQa/0osFjsKkQAmk0mSRCLx34gEMJvN/0wymdwhcneXBLBarVfm/PycnRMREQ+jShZgs9muTSaT2SG9Xi8itJVre5cEsNvtuzidTnK73eRwOGg8HtPlD2srQu+SB7hcrl3harVKhUJh97tUKlG32/0KIAmAtZE3AF4CuCM0ysMBr9dLPM/TZDL5ORqNyOPxUDAYpPV6/SuVSjkAnAF4LBRXH7oGrBe9YECtVqPhcDjmOO79bDb7kcvlyOfzUaVSYeMfANwXuq9Kbjc9Y8BwOPym1+vZ3L7ief5TvV4nv99P2WyWNpvNdwAPDtk9lwH2Vx/O5/O20Wi0A3jCntTv9zvZ1MTjcQoEAqzLUj6ffy0L2LsyNel0+nTvELGcNhqNL4PBgDqdDs1msxGAp7KBPUS9d/mz3XFXq9WaisXix3K5/NlisXiFNTiRdSdfMXciyHbLM3YhCcVlvRQcskiq/bcNuW8cvwEWErf8HmH1pAAAAABJRU5ErkJggg==") 3 3, default;
+  --cursor-pointer: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAADRklEQVR42q2VT0jbUBzHU1s3dd1Lm8Rky1KX1nbtSP8cAv5FqCBYBA8OOug2K0gPvXkb4kWvwnYTnRTEu2w3wduO291LjxZZt0MbWS1ssS+88QtJp12rFfeDL3m85P0+7/3e7/cLRQihWkVRlIOiqB6KolwURfVacllzjnZrOuk6572SJPWHw+GHIBhboFtBOgFcqqoOFIvFlxjjcqPRKBeLxTTMWSe5EwB2eE+SJEbX9e9zc3Nkfn6e6Lpehjl4B9/cFdDHMIyPEEIEQTAFxjCMBO9uE6a2AIg3TdMBcCqKoikwmqaHRVEcuHzhtm4NQAiFwOnQ0JApMJZlI4FAgIb3wWDwvqqqdnY5O52qI2BwcNAE+P1+U2A8zydkWX4UiUTYWCzmHR0dRfF4/IEsy30WzNl6onYZ5LwMCIVCpsAwxr9rtdrX8/PzL4Zh/KrX6583NzfDiqIwwWAQASiZTLraAi7F0wVx5jjuGTiNRCKm1tfXycjIiPkEqapK1tbWyMXFhYYx/lmr1T7u7OzIALFP0gTYxQV0iC3sRhTFMACi0ei1ghQeGxsjBwcH5Ozs7BOstcLlsHxTjo2NjR6YhEJSVZWOx+O8JEkxACQSia40OTlJGo1G3e/3C4qiNGvFBIBzuKxSqZTFGH/DGP84Ojp6CwAIRbeykuKpFaYmoAeIp6enuWq1ipeWlkg2myUwhgUQ924F5vP5hq2+9RcAcT8+Ps5rmoYXFxfJxMQEyWQypFKpmONuBSZJUmh8fLz/nxOwLPtkb2/vXaVSMeAEU1NTxH52KwsQBADca/MO0um0U1EUt9frjW5tbW1Xq1VjeXmZTE9Pd63Z2VmoEx1ClEwm+5oAO03hoqENeL3e+O7u7geA5HI5MjMz05VWVlaIpmklURSHIORXAK0QnudNiKZpRj6fJ6lUqqMWFhbI6uoqOTk5IYeHh+8FQeCv1EFrq7AhgiDECoXCtmEYBrnGdF1vlEql8v7+foFl2edQS7D7tgAbYlU04jgujBBKIYQyCKHXCKE3LXrldrtfeDyeJLQW+LV27EWtELh4yGdRFDmO4x5DlrWK4ziR53lBlmUPFBesaW3Znf9EVvODRTepXZu+EfC/9AeLgR5xv3PndQAAAABJRU5ErkJggg==") 9 3, pointer;
+  --cursor-text: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAABTUlEQVR42rVWvYqDQBD+kvuBkPMKG4OFxEJI4REOQwrBImDhA6QPeaO8hS+QN0hrJ3b3CidikSowx8gsyMGBp7vCMLszy/ft7Lifgohg0v5OADMAcwBPYr/Hs9EEAv4CYAngXczqjZeSn40l4B2+kTyPx+O7rusrexXjPK8bS8DHYDOQ4zi02+3ocrlQFEXdXAhsXjelAlvttigKcl23870K7CkVcA8WACIAZwb0PE8BnyW+GN2DXhUMsmZg3/cVwVri80mvaa8X3aEHQaAInCFn/2+CzWZjliAMQ7ME2+3WLAHfAaME+/3eLEEcx3oJeoK3YuAkSRTBaqjQDVFTS120w+HQv2iWVjUty5LSNKWqqki7mmZZRqfTifI87zzPtatp0zT32+321bbtXbeafgI4AsgAfIg/SlyLmr7K55HBnsUvJT5dTY3+VeiyH+qrbFeb7GqdAAAAAElFTkSuQmCC") 10 11, text;
+  --cursor-grab: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACsElEQVR42o1WS0sbURT+zCTWqH2XprU1NNC0aZGmEHAhuJCGEMxDkkVpMWYhoZuimyz6I4TauChdBfeusvM/CNnoUipIfSySoZvATCZ6ypmelEk6M5mBjznzOOf7zr33nHtBRHADgDEAPgB+AAEB24q85+9jjv4eAnOgcQBTAG4CuCV2EMANIfM5kYwKzmonOGiz2fxoGMaFYRi/9vf3MwAeALgDYFIEKHZEo4Kz0rsAnmqadrm8vEyZTIY6nc6ppmmnhmGcN5vND5LVhPgMkDgRcNpTfdWdTucnEVEoFDLBVzabpVwuR5qmXbAAETI5TGJH4JOxva/r+kU+n6eVlRUz6MzMjIlhmwVwNoeHh+8la78tgWV4ON1Zdg6Hwybc7EKhQMVikXRdP2dhItDnRKBIqs/ZORKJmPBqszAR+HcJOxBwmi/YIRqNmvBqszAROEgwVFDTfYJYLGbCq81+QqD8I7BZ97cBvGKHubk5V1j/sSWwDMu4fODieQjgDTvE43HPcCLoK58+OjoqS7Ve7u3tfWGHRCLhGU4EbEwcHx9/arfbvbW1NSqXy8Q2O8zPz3uGG0Hw4ODgMwctlUq0sLBAfFdV1bS9wm2IuDDC9Xr9a6vVuuIMFhcXqX/3CiGI2k2yX1ZOvFarfW+321fr6+u0tLTkGalUinq9ni51EByoZCEJyAp6u729bZJUKhVKJpOesLm5yfN2CuDZf61iqA5Mkp2dnR9MsrGxQel02hHch6rVKp2cnFCj0fgGICRxBpudDUl8a2urpqrq7+vra3K6ut1u7+zs7HJ3d7cO4LV0AWVUNw3InLwEkALAbXgVQMkCfubNpgjgHVe+CPO7bjhDm05Q2u9j2VRmLeDnJwAeAbgn//pHbpkOm75iOVEEbE4XitPpAqOOLRYyR7j5/gFRwouH3xCmoAAAAABJRU5ErkJggg==") 10 6, grab;
+  --cursor-grabbing: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACZklEQVR42tWWTWsaURiFTzTWJjX9TltKP7CpEoiSQMSFEKypoFQQrFAw7TZuXMSdq7ovWZS6qJis9Cdko21+gOsusjK4USiYRM1YZNS5fcu1t3QwjplAC+3AYWDm3vc5cz/OHRAR/qbwzwAATKn1xwCioAGAEcC0kFE8OxempzAvaAYwC2BO6AqAywBMaphugChuFIUtAG4Ui8XnvV7vkDH2rVarvQNwG8BVATYLI2dAWgDe0JzP5+2dTueToijS0dFRNxwOk9PppFKpRIPBoCnL8iEHcwPCiFkYm9IECPfczdzp6el+NpulpaUl8nq9ZLVah3K5XLSyskKRSISOj4+73AA3srOzYxcQw1iAatx5ozuMMZk7ttlsmlpfXx/Ccrkctdvtz2KOpn99xbjil8TYLhARLS4u6hKHKIoii7kxaQH4C0u5XA5LkvSFAxwOh27Rz0IPxAj8BqhWzUylUkk0Gg2WSqWGHZaXl3VLAB5rAfi4XZNl+WssFqPV1dVhB37XKz2Au/1+XwoGg+R2uy8sPYD5g4OD/UKhQB6P50JaW1sjxpgC4NEZgGpzWaLRaECSpO7W1tawk14FAgHq9/tdAA/FStRcRffS6fTbVqulxONx8vl8upRIJKjZbNYA3B+7D1RfwUNsYXt7+8PJyQnb3Nwkv9+vqVAoRMlkkqrVKu3t7b0HcFMdF1o7mQeYPZPJfGSMfacJl6IorF6vN3Z3d/MAnk6MihHIDIAnAF4A2ADwZkSvAbwC8BLAM9F2djRRzzsL+GRd56uLZ9OI5kUs3BJJatId12OOScMETTxG8d//VfwAmHxGS5PfbigAAAAASUVORK5CYII=") 11 10, grabbing;
+  --cursor-ns-resize: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACTklEQVR42q1WzasSURQ/6ivrxTwzCyw/nhaSguBCsBBcCK4E18JLKdoULdSF6LaofS1E17MRYQj6I2JA3DiaLcJmdhaoDCODQgQ3znSF0cVzZnwXfjDcc+f8zuc9FwghYAQAYAMAO4XN8H8mlJ+02203y7Ie/DZKYlg5AJzKsvxRUZRPAHDLKIkRAgzJDY7j0svl8g8Cv3EPZUcRUOuvAYBLURS+0WiQZrNJFEX5intUZjuGwAEAN8fj8evxeEwCgYCGyWRChsPhS5ThGUsEW+t9Pp9ns9mIxWKRBINBDaVSiazX66nf779zyItD1p8KgvBmMBiQcDi8g36/j168ol7YTRFsK8ftdrtUVf2BFkcikR2Uy2XNi1AodPuyirqUQBTFEtGtaDSqQb8kSXpulQDL8wwAngDAC1QWj8c1kP+HUPFTesZuimCvwTAEMVSaSCQ0UIIYlZ1YTbKNJhob6hyVJpNJDZTgnMocpgl0IXLShoqg0lQqpYESRKjMaTpE2/DMZrMLfULT6bQG/ZrNZiXLVcQwzN3VavWzUqmQTCazA9xTVVX0er33TBPoGs3Fcdz70WhEstnsDgRBIL1e7x0Nk8Nqkq97PJ7YYrH4Xa/XSS6X04AX3nw+/8UwzGM8Y6mKdF64u93uh+l0SvL5vAZRFAnLsm9RZvmy03sBAA8lSfrearVIp9PB7v0GAOFD1psZOGfVavVCluW/iFqt9gwAmKMHzt7Quc/z/Gee578AwAMjw8bs0HcWCoVwsVh8RJvLdmWvir2rw2Hm2fIPxBMSXt1Jbs4AAAAASUVORK5CYII=") 12 12, ns-resize;
+  --cursor-ew-resize: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAACZElEQVR42u2Vz4tSURTHT08fmY5k08SAzEgLl+aPFCNhqo1uxNZCSJADWeiiTRtTXA00biSDMAkG3CX0TwiaiGggCUoyZoKoOA6ii3x6hiNXkskZGiJo4YPv5txzPt97z73vXkBE+JeClcH/bwAAl0jLYqfjFzJgAA4AxEzcAngxLjrP6CwwFfEAcEWhUChqtZrLZrPJWJwkqdfrj1Uq1TXKYblLjZbNmJKlcrn8ejqddg8Gg6+IiFqtdovATJvT6XQyGo2+lUqlF2q1+gbVsFpu0WgRLmbFV3O53JPhcFgtFAro8XhwPB6jUqk0AMAG063JZDJxuVyYyWRwNBrV8vn8U6plDPHcZBEuSyQSll6vl6pWqzOwRqOZiQyWfXq9fjbudruxXC5jv9//nEwmd4g1NyEDLhQKbTSbzbf9fv9nJBJBk8mEOp3uQjIYDOj3+7Hb7Y5brdb7eDy+ydoFIofDoUqlUh+Pjo7G4XAYzWYzGo3GC4kmFQgEsNPpCNls9pPT6bzJNn7mQn19aLVaXx8eHn6pVCro9XpnRqSzWmSxWGbj1E5qUaPRKNnt9jCxGJObb7KYBW4DwKP9/f13x8fH34vFIvp8PhQEASUSSRAAXjK9EgRhQmP5fB4Hg8GPaDQao1rGIJb49DGllVwGACUA3ON5fndvb+9Nu92u0WzlcvldAFAx3SGDXq/XiMViH6RS6S4A7LBaYnDn/WgcOwUEesBx3PNgMHiwvr6+zXpKq90KhUIHPM8/A4D7LFe2CP6Tq4JgawBAYB0DzK+KNRbbZnHR31x2ot+W/audotV7sDKAE44QGD/F8jG7AAAAAElFTkSuQmCC") 12 12, ew-resize;
+  --cursor-nwse-resize: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAC20lEQVR42sWVT0jaYRjHH81aa3/d/8k2KBAsZWGNNiJhEgR2ioIKDx7qWBAdzDF23cEYtMOkw5Qg8BAkKm0aJQ0i/9VpCDHCg9AIq9/vlxDVoekznpfX0ZpbKm07fA+C7/N5v8/3ed4fICL8TcE/BwCA7KTOFcCLVgCAAgAquei3vFzgL8VjsdiDcDisA4BrAHAVAGoAoJrDFHlYuQBFMBh8jIh4fHz8VRAEz8bGxojT6STgdQ67wEGycgBVAHDv6Ogo3dvbi2NjY+j3+3Fvby97cHCwlkqlXk1NTWkA4CJvnaxUALXhfjKZDFmtVqytrWVSq9VosVhwdnaWzGV3dnZe8svIS24RANyan5+3e71eVjivhoYGDIVCuLm5+amuru4Rz6XirExOTxH9+crQ0FCnIAg5rVaLGo2GqaOjA0VRxJmZGTu5BIDLPI/KP2VSaEzpZurd3d0vg4OD2NTUhCaTCXU6HXZ1dRHkWyQSGSGner3+tiRJNp5JQUghAN3oztLSksPn8+Hy8jK7eXd3NzY2NmJPTw+DrKysWCVJ+kCZTE5O6vjF5MVsMmvTwMCAMZfLZdfX19ccDodLFMVsX18fNjc3M4ggCBiNRnFubg4TicRrOlPIxe+eCpoQVSwWe6NUKg0A8MzpdL4lSH9/P7a0tDBIW1sbDg8P0xh/JtfcvezMx467oACVfJvpsN7lcr2TJAnJSWtrK5PBYMBMJpOz2+1PeBbyol5T7kTObVerVKqHqVQqtLq6iu3t7axwXouLixiPx2k3LtHolvRc51u2tbX1ggINBAI4OjrKIEajkWl8fJz24yN3/FMOxQLo0E2z2dzp8Xjc6XQ6Sa1aWFhgxQl4eHi4DQB3eX6ykj44J/aDFqweAAxms9nidrvfJxKJ8P7+vkhvyPT09NOyAKec1PBW0HOhBQAq+txms5kmJibqS27RWeHzKbvBVVXUmJYB+6H//9E/b30HqJjv4wOeka0AAAAASUVORK5CYII=") 12 12, nwse-resize;
+  --cursor-nesw-resize: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAYAAADgdz34AAAC5klEQVR42tWVT0iTcRzGn6nLla2s1GhUzIM5pmDxgoVsmNrBEYT4ZwcZeZYgTEnBuiRdpATBDrUh87RTDhI7KDGRzRxBl3kzExwlvvq6dyqKYts3fi+/4mW53mkEdXgOL7zv8zzv5/t9fy+ICH9T+OcDAOjU+uMAlVkWgGwAeq4cfq07UoDKNIcbGgCcAHAKwOlAIFAWDocvpoYcxpwZ53LTfLfbXTY/P39fkqTXe3t7X4iIJicnr/L7Mg/g5qyVYXh4uHRxcfHx9vb2h3g8nhgbG6Oenh5qbm6m3d1dEYAJwLHDBjAselEUu4nom9/vp7a2NiopKaHi4mJFnZ2dtLCwMAXgAsenHZAyyFyTyXRpaWnpXTAYpPLyciXgh0ZHRxme5wAKM0KkYq7n3E+ydj6f76ksy+RwOMhisSiyWq20urrK3uIOACMr9dstUpkbYrHYQ0EQCgAUBIPBe7FYbL+pqUl5g/r6ehIEQcElSdInAFf4Zum0AhiW3KGhIQtjHo/H34ZCoQeyLO+3tLRQRUUFNTQ00NraGs3MzCh4pqenXwIoSuX/S4CqvTESiTwZHx9nD9PGxga5XC6lcWNjI4mimHC73d5IJBJOJpPJ9vb2WwfhSRfAWhTKsvyxo6ODbDabsoaVlZXkdDpZ84TX630B4IbRaLSFw+FnB61nugCG53hfX9+1zc3NZHV1NVVVVSliIZIk0cjIyCsAAoDz/Cs+wxchS/Ow4yuZNzs72x0IBMhut/9UbW0thUIhikajU2az2cwHmsNL6TRPUxX//Gg0+mZgYIBqamoU1dXVEcPFZkJEieXl5UfpkGgFsIeKdnZ2vnZ1dVF/fz9NTEzQ+vo6raysfPb7/T6Xy3UbwLnUDyrTAL3H4xFYza2tLXlubu69z+fztLa23gVgB2Dlx4EhHXOtgOzBwcHS3t5eB4CbAK4DKANwmQ8zL9PmWmvKzM7yLclomBn/MlWHXNZRTf+vn76WvgPbCO/FnDM6cgAAAABJRU5ErkJggg==") 12 12, nesw-resize;
 }
 
 /* Dark Style overrides */
@@ -104,6 +115,7 @@ body {
   background-color: #1c1c1e;
   user-select: none;
   -webkit-font-smoothing: antialiased;
+  cursor: var(--cursor-default);
 }
 
 button {
@@ -111,7 +123,24 @@ button {
   color: inherit;
   background: none;
   border: none;
-  cursor: pointer;
+  cursor: var(--cursor-default);
+}
+
+button > *,
+.window-title-group,
+.window-title-group > * {
+  cursor: inherit;
+}
+
+input[type="text"],
+input[type="search"],
+textarea {
+  cursor: var(--cursor-text);
+}
+
+button:disabled,
+button:disabled > * {
+  cursor: var(--cursor-default);
 }
 
 img {
@@ -228,6 +257,435 @@ img {
 }
 
 /* --------------------------------------------------------------------------
+   Calendar & Notifications Popover (Ubuntu 24.04 style)
+   -------------------------------------------------------------------------- */
+.calendar-popover {
+  position: absolute;
+  top: calc(var(--top-bar-height) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: 330px 268px;
+  width: min(598px, calc(100vw - 24px));
+  min-height: 392px;
+  border-radius: 20px;
+  background-color: var(--qs-bg);
+  color: var(--qs-text);
+  box-shadow: var(--qs-shadow);
+  overflow: hidden;
+  z-index: 1200;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.calendar-popover[hidden] {
+  display: none;
+}
+
+.cal-notifications {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 20px;
+  border-right: 1px solid var(--win-divider);
+}
+
+.cal-notif-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--qs-text-muted);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.cal-bell-icon {
+  width: 72px;
+  height: 72px;
+  opacity: 0.65;
+}
+
+.cal-dnd-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.gnome-switch {
+  position: relative;
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  background-color: var(--qs-slider-track);
+  transition: background-color 160ms ease;
+}
+
+.gnome-switch[aria-checked="true"] {
+  background-color: var(--accent-orange);
+}
+
+.gnome-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  transition: transform 160ms ease;
+}
+
+.gnome-switch[aria-checked="true"] .gnome-switch-thumb {
+  transform: translateX(20px);
+}
+
+.cal-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 16px 16px;
+}
+
+.cal-today-header {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.cal-weekday {
+  font-size: 12.5px;
+  color: var(--qs-text-muted);
+}
+
+.cal-full-date {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.cal-month-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 4px;
+}
+
+.cal-month-label {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.cal-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  font-size: 18px;
+  color: var(--qs-text);
+  transition: background-color 120ms ease;
+}
+
+.cal-nav-btn:hover {
+  background-color: var(--qs-chip-bg);
+}
+
+.cal-weekdays,
+.cal-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  text-align: center;
+  gap: 2px;
+}
+
+.cal-weekdays span {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--qs-text-muted);
+  padding: 2px 0;
+}
+
+.cal-day {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin: 0 auto;
+  border-radius: 50%;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--qs-text);
+}
+
+.cal-day.other-month {
+  color: var(--qs-text-muted);
+  opacity: 0.55;
+}
+
+.cal-day.today {
+  background-color: var(--accent-orange);
+  color: #ffffff;
+  font-weight: 700;
+}
+
+.cal-info-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background-color: var(--qs-bg);
+  border: 1px solid var(--win-divider);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  text-align: left;
+  font-size: 12.5px;
+}
+
+.cal-muted-italic {
+  font-style: italic;
+  color: var(--qs-text-muted);
+}
+
+.cal-world-btn {
+  font-weight: 500;
+}
+
+.cal-world-btn:hover {
+  background-color: var(--qs-chip-bg);
+}
+
+/* --------------------------------------------------------------------------
+   Activities Overview (GNOME / Ubuntu 24.04 style)
+   -------------------------------------------------------------------------- */
+.activities-overview {
+  position: absolute;
+  top: var(--top-bar-height);
+  left: var(--dock-width);
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 28px 24px 36px;
+  gap: 28px;
+  background-color: #242426;
+  z-index: 880;
+  overflow: hidden;
+}
+
+.activities-overview[hidden] {
+  display: none;
+}
+
+.overview-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(360px, 100%);
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.overview-search-wrap:focus-within {
+  background-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(233, 84, 32, 0.8);
+}
+
+.overview-search-icon {
+  width: 15px;
+  height: 15px;
+  color: rgba(255, 255, 255, 0.72);
+  flex-shrink: 0;
+}
+
+#overview-search-input {
+  flex: 1;
+  background: none;
+  border: none;
+  outline: none;
+  color: #f5f5f5;
+  font-family: inherit;
+  font-size: 14px;
+}
+
+#overview-search-input::placeholder {
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.overview-search-results {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.overview-search-results[hidden] {
+  display: none;
+}
+
+.overview-result-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100px;
+  padding: 12px 8px;
+  border-radius: 14px;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #f5f5f5;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background-color 130ms ease, transform 120ms ease;
+}
+
+.overview-result-btn img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+}
+
+.overview-result-btn:hover {
+  background-color: rgba(255, 255, 255, 0.18);
+  transform: translateY(-2px);
+}
+
+.overview-workspaces {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+}
+
+.overview-workspace-card {
+  position: relative;
+  width: min(760px, 78%);
+  aspect-ratio: 16 / 10;
+  max-height: 100%;
+  border-radius: 18px;
+  background-color: #2c001e;
+  background-image: var(--wallpaper-image), var(--wallpaper-fallback);
+  background-size: cover;
+  background-position: center;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+}
+
+.overview-workspace-peek {
+  position: absolute;
+  right: -24px;
+  width: 82px;
+  height: 76%;
+  border-radius: 18px 0 0 18px;
+  background-image: var(--wallpaper-image), var(--wallpaper-fallback);
+  background-size: cover;
+  background-position: left center;
+  opacity: 0.72;
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.35);
+}
+
+.overview-windows-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  width: 100%;
+  height: 100%;
+}
+
+.overview-win-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(260px, 44%);
+  aspect-ratio: 16 / 11;
+  border-radius: 10px;
+  background-color: var(--win-bg);
+  border: 2px solid transparent;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.48);
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.overview-win-tile:hover {
+  transform: scale(1.04);
+  border-color: rgba(255, 255, 255, 0.85);
+}
+
+.overview-win-tile.is-terminal {
+  background-color: #300a24;
+  color: #eeeeec;
+}
+
+.overview-win-header {
+  padding: 6px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--win-text);
+  background-color: var(--win-header-bg);
+  border-radius: 8px 8px 0 0;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.overview-win-tile.is-terminal .overview-win-header {
+  background-color: #24071b;
+  color: #f5f5f5;
+}
+
+.overview-win-preview {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  font-size: 11.5px;
+  color: var(--win-text-muted);
+}
+
+.overview-win-tile.is-terminal .overview-win-preview {
+  font-family: var(--font-mono);
+  color: #8ae234;
+}
+
+.overview-win-badge {
+  position: absolute;
+  left: 50%;
+  bottom: -18px;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
+}
+
+.overview-empty-note {
+  padding: 10px 18px;
+  border-radius: 999px;
+  background-color: rgba(0, 0, 0, 0.42);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 13px;
+}
+
+/* --------------------------------------------------------------------------
    Quick Settings Popup (GNOME / Ubuntu 24.04 style)
    -------------------------------------------------------------------------- */
 .quick-settings {
@@ -297,7 +755,7 @@ img {
   border-radius: 50%;
   background-color: var(--qs-chip-bg);
   color: var(--qs-text);
-  cursor: default;
+  cursor: var(--cursor-default);
 }
 
 .qs-volume-row {
@@ -321,7 +779,7 @@ img {
     var(--qs-slider-track) 42%,
     var(--qs-slider-track) 100%
   );
-  cursor: default;
+  cursor: var(--cursor-default);
 }
 
 .qs-slider::-webkit-slider-thumb {
@@ -366,7 +824,7 @@ img {
 }
 
 .qs-tile[data-decorative="true"] {
-  cursor: default;
+  cursor: var(--cursor-default);
 }
 
 .qs-tile-split {
@@ -382,7 +840,7 @@ img {
   flex: 1;
   height: 100%;
   padding: 0 10px 0 14px;
-  cursor: default;
+  cursor: var(--cursor-default);
 }
 
 .qs-tile-arrow {
@@ -392,7 +850,7 @@ img {
   width: 34px;
   height: 100%;
   border-left: 1px solid rgba(255, 255, 255, 0.24);
-  cursor: default;
+  cursor: var(--cursor-default);
 }
 
 .qs-tile-active {
@@ -466,8 +924,7 @@ img {
   align-items: center;
   gap: 6px;
   width: 100%;
-  overflow-y: auto;
-  scrollbar-width: none;
+  overflow: visible;
 }
 
 .dock-apps::-webkit-scrollbar {
@@ -493,11 +950,38 @@ img {
 }
 
 .dock-item:hover {
-  background-color: var(--surface-hover);
+  background-color: rgba(255, 255, 255, 0.14);
 }
 
 .dock-item:hover img {
-  transform: scale(1.06);
+  transform: scale(1.07);
+}
+
+/* Ubuntu 24.04 floating dock hover tooltip pill */
+.dock-item[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: calc(100% + 14px);
+  top: 50%;
+  transform: translateY(-50%) translateX(-4px);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background-color: rgba(26, 26, 28, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  color: #f5f5f5;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 130ms ease, transform 130ms ease;
+  z-index: 1500;
+}
+
+.dock-item[data-tooltip]:hover::after {
+  opacity: 1;
+  transform: translateY(-50%) translateX(0);
 }
 
 .dock-item:active {
@@ -673,7 +1157,7 @@ img {
   flex-shrink: 0;
   background-color: var(--win-header-unfocused);
   border-bottom: 1px solid var(--win-divider);
-  cursor: grab;
+  cursor: var(--cursor-grab);
   touch-action: none;
 }
 
@@ -682,11 +1166,11 @@ img {
 }
 
 .window.dragging .window-titlebar {
-  cursor: grabbing;
+  cursor: var(--cursor-grabbing);
 }
 
 .window.maximized .window-titlebar {
-  cursor: default;
+  cursor: var(--cursor-default);
 }
 
 .window-title-group {
@@ -727,6 +1211,7 @@ img {
   border-radius: 50%;
   background-color: var(--win-btn-bg);
   color: var(--win-text);
+  cursor: var(--cursor-default);
   transition: background-color 120ms ease, color 120ms ease;
 }
 
@@ -790,7 +1275,7 @@ img {
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  cursor: text;
+  cursor: var(--cursor-text);
 }
 
 .terminal-tabbar {
@@ -984,14 +1469,221 @@ img {
 }
 
 .fm-sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   width: 100%;
-  padding: 8px 10px;
+  padding: 7px 10px;
   border-radius: 8px;
   font-size: 13px;
   font-weight: 500;
   text-align: left;
   color: var(--win-text);
   transition: background-color 120ms ease;
+}
+
+.fm-sidebar-icon {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+/* Right-click context menu & centered Properties dialog (Nautilus style) */
+.fm-context-menu {
+  position: absolute;
+  min-width: 186px;
+  padding: 6px;
+  border-radius: 12px;
+  background-color: var(--qs-bg);
+  color: var(--qs-text);
+  border: 1px solid var(--win-border);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+  z-index: 40;
+}
+
+.fm-context-menu[hidden] {
+  display: none;
+}
+
+.fm-ctx-item {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  text-align: left;
+  color: var(--qs-text);
+}
+
+.fm-ctx-item:hover {
+  background-color: var(--accent-orange);
+  color: #ffffff;
+}
+
+.fm-ctx-item.danger:hover {
+  background-color: #c01c28;
+  color: #ffffff;
+}
+
+.fm-ctx-sep {
+  border: none;
+  height: 1px;
+  margin: 4px 6px;
+  background-color: var(--win-divider);
+}
+
+.fm-props-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(0, 0, 0, 0.36);
+  z-index: 50;
+}
+
+.fm-props-overlay[hidden] {
+  display: none;
+}
+
+.fm-props-card {
+  width: min(380px, calc(100% - 32px));
+  padding: 18px;
+  border-radius: 14px;
+  background-color: var(--win-bg);
+  color: var(--win-text);
+  border: 1px solid var(--win-border);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.44);
+}
+
+.fm-props-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--win-divider);
+}
+
+.fm-props-header > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.fm-props-header h3 {
+  font-size: 15px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fm-props-header span {
+  font-size: 12px;
+  color: var(--win-text-muted);
+}
+
+.fm-props-icon {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.fm-props-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 14px;
+  margin-top: 14px;
+  font-size: 12.5px;
+}
+
+.fm-props-grid dt {
+  font-weight: 600;
+  color: var(--win-text-muted);
+}
+
+.fm-props-grid dd {
+  color: var(--win-text);
+  word-break: break-word;
+}
+
+/* --------------------------------------------------------------------------
+   Floating GNOME Text Editor Window (opens on double-clicking files)
+   -------------------------------------------------------------------------- */
+.text-editor-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background-color: var(--win-bg);
+  color: var(--win-text);
+}
+
+.te-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px;
+  background-color: var(--win-toolbar-bg);
+  border-bottom: 1px solid var(--win-divider);
+}
+
+.te-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--win-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.te-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.te-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background-color: var(--win-btn-bg);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--win-text-muted);
+}
+
+.te-textarea {
+  flex: 1;
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  padding: 14px 16px;
+  background-color: var(--win-bg);
+  color: var(--win-text);
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  line-height: 1.55;
+  tab-size: 4;
+}
+
+.te-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 12px;
+  font-size: 11.5px;
+  color: var(--win-text-muted);
+  background-color: var(--win-toolbar-bg);
+  border-top: 1px solid var(--win-divider);
+}
+
+.te-statusbar .error {
+  color: #e03e2d;
+  font-weight: 600;
 }
 
 .fm-sidebar-item:hover {
@@ -1047,7 +1739,7 @@ img {
 
 .fm-tool-btn:disabled {
   opacity: 0.4;
-  cursor: default;
+  cursor: var(--cursor-default);
 }
 
 .fm-action-btn {
@@ -1554,7 +2246,7 @@ img {
   left: 10px;
   right: 10px;
   height: 6px;
-  cursor: ns-resize;
+  cursor: var(--cursor-ns-resize);
 }
 
 .resize-s {
@@ -1562,7 +2254,7 @@ img {
   left: 10px;
   right: 10px;
   height: 6px;
-  cursor: ns-resize;
+  cursor: var(--cursor-ns-resize);
 }
 
 .resize-e {
@@ -1570,7 +2262,7 @@ img {
   bottom: 10px;
   right: 0;
   width: 6px;
-  cursor: ew-resize;
+  cursor: var(--cursor-ew-resize);
 }
 
 .resize-w {
@@ -1578,7 +2270,7 @@ img {
   bottom: 10px;
   left: 0;
   width: 6px;
-  cursor: ew-resize;
+  cursor: var(--cursor-ew-resize);
 }
 
 .resize-nw {
@@ -1586,7 +2278,7 @@ img {
   left: 0;
   width: 12px;
   height: 12px;
-  cursor: nwse-resize;
+  cursor: var(--cursor-nwse-resize);
 }
 
 .resize-ne {
@@ -1594,7 +2286,7 @@ img {
   right: 0;
   width: 12px;
   height: 12px;
-  cursor: nesw-resize;
+  cursor: var(--cursor-nesw-resize);
 }
 
 .resize-sw {
@@ -1602,7 +2294,7 @@ img {
   left: 0;
   width: 12px;
   height: 12px;
-  cursor: nesw-resize;
+  cursor: var(--cursor-nesw-resize);
 }
 
 .resize-se {
@@ -1610,7 +2302,7 @@ img {
   right: 0;
   width: 12px;
   height: 12px;
-  cursor: nwse-resize;
+  cursor: var(--cursor-nwse-resize);
 }
 
 /* --------------------------------------------------------------------------
@@ -1660,6 +2352,10 @@ img {
     height: 4px;
   }
 
+  .dock-item[data-tooltip]::after {
+    display: none;
+  }
+
   .dock-separator {
     width: 1px;
     height: 28px;
@@ -1693,6 +2389,27 @@ img {
   .quick-settings {
     width: calc(100vw - 24px);
     max-width: 344px;
+  }
+
+  .calendar-popover {
+    grid-template-columns: 1fr;
+    max-height: calc(100vh - 96px);
+    overflow-y: auto;
+  }
+
+  .cal-notifications {
+    border-right: none;
+    border-bottom: 1px solid var(--win-divider);
+    min-height: 120px;
+  }
+
+  .activities-overview {
+    left: 0;
+    bottom: 60px;
+  }
+
+  .overview-workspace-peek {
+    display: none;
   }
 }
 

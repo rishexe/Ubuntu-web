@@ -7,7 +7,10 @@
   const DB_VERSION = 1;
   const STORE_NAME = "nodes";
   const HOME_PATH = "/home/ubuntu";
-  const PROTECTED_PATHS = new Set(["/", "/home", HOME_PATH]);
+  const TRASH_DIR = `${HOME_PATH}/.local/share/Trash`;
+  const TRASH_FILES_DIR = `${TRASH_DIR}/files`;
+  const TRASH_INFO_DIR = `${TRASH_DIR}/info`;
+  const PROTECTED_PATHS = new Set(["/", "/home", HOME_PATH, `${HOME_PATH}/.local`, `${HOME_PATH}/.local/share`, TRASH_DIR, TRASH_FILES_DIR, TRASH_INFO_DIR]);
   const textEncoder = new TextEncoder();
   let nextInodeGlobal = 100001;
 
@@ -159,6 +162,11 @@
       dir(`${HOME_PATH}/Downloads`),
       dir(`${HOME_PATH}/Pictures`),
       dir("/tmp"),
+      dir(`${HOME_PATH}/.local`),
+      dir(`${HOME_PATH}/.local/share`),
+      dir(TRASH_DIR),
+      dir(TRASH_FILES_DIR),
+      dir(TRASH_INFO_DIR),
       dir("/proc"),
       dir("/proc/1"),
       dir("/proc/1024"),
@@ -348,10 +356,12 @@
             if (node !== rawNode) backfilled.push(node);
             nodes.set(node.path, node);
           });
-          // Backfill new virtual /proc and Documents/syscalls starter files if missing
+          // Backfill new virtual /proc, Trash, and Documents/syscalls starter files if missing
           createSeedNodes().forEach((seedNode) => {
             if (
-              (seedNode.path.startsWith("/proc") || seedNode.path.startsWith(`${HOME_PATH}/Documents/syscalls`)) &&
+              (seedNode.path.startsWith("/proc") ||
+                seedNode.path.startsWith(`${HOME_PATH}/.local`) ||
+                seedNode.path.startsWith(`${HOME_PATH}/Documents/syscalls`)) &&
               !nodes.has(seedNode.path)
             ) {
               nodes.set(seedNode.path, seedNode);
@@ -777,6 +787,126 @@
       return { ...updated };
     }
 
+    async function moveToTrash(srcPath, cwd = HOME_PATH) {
+      const src = requireNode(srcPath, cwd);
+      if (PROTECTED_PATHS.has(src.path)) {
+        throw new FSError("EPERM", `Cannot move protected directory to Trash: ${src.path}`);
+      }
+      if (src.path.startsWith(`${TRASH_DIR}/`)) {
+        throw new FSError("EINVAL", "Item is already in Trash.");
+      }
+
+      if (!exists(TRASH_FILES_DIR, "/")) await mkdir(TRASH_FILES_DIR, { cwd: "/", recursive: true });
+      if (!exists(TRASH_INFO_DIR, "/")) await mkdir(TRASH_INFO_DIR, { cwd: "/", recursive: true });
+
+      let trashName = src.name;
+      let counter = 2;
+      while (nodes.has(joinPath(TRASH_FILES_DIR, trashName))) {
+        const dot = src.name.lastIndexOf(".");
+        trashName =
+          dot > 0
+            ? `${src.name.slice(0, dot)}.${counter}${src.name.slice(dot)}`
+            : `${src.name}.${counter}`;
+        counter += 1;
+      }
+
+      const destPath = joinPath(TRASH_FILES_DIR, trashName);
+      await move(src.path, destPath, "/");
+
+      const infoContent = `[Trash Info]\nPath=${src.path}\nDeletionDate=${new Date().toISOString()}\n`;
+      await writeFile(joinPath(TRASH_INFO_DIR, `${trashName}.trashinfo`), infoContent, "/");
+      emitChange({ type: "trash", path: src.path, trashName });
+      return trashName;
+    }
+
+    function listTrash() {
+      if (!exists(TRASH_FILES_DIR, "/")) return [];
+      const items = listDir(TRASH_FILES_DIR, "/");
+      return items.map((node) => {
+        const infoPath = joinPath(TRASH_INFO_DIR, `${node.name}.trashinfo`);
+        let originalPath = joinPath(HOME_PATH, node.name);
+        let deletedAt = node.updatedAt;
+        if (exists(infoPath, "/")) {
+          const infoText = readFile(infoPath, "/");
+          const pMatch = infoText.match(/^Path=(.+)$/m);
+          const dMatch = infoText.match(/^DeletionDate=(.+)$/m);
+          if (pMatch) originalPath = pMatch[1].trim();
+          if (dMatch) deletedAt = Date.parse(dMatch[1].trim()) || deletedAt;
+        }
+        return {
+          trashName: node.name,
+          originalPath,
+          deletedAt,
+          node,
+        };
+      });
+    }
+
+    function getTrashCount() {
+      if (!exists(TRASH_FILES_DIR, "/")) return 0;
+      return listDir(TRASH_FILES_DIR, "/").length;
+    }
+
+    async function restoreFromTrash(trashName) {
+      const trashedPath = joinPath(TRASH_FILES_DIR, trashName);
+      const infoPath = joinPath(TRASH_INFO_DIR, `${trashName}.trashinfo`);
+      if (!exists(trashedPath, "/")) {
+        throw new FSError("ENOENT", `Trash item not found: ${trashName}`);
+      }
+
+      let originalPath = joinPath(HOME_PATH, trashName);
+      if (exists(infoPath, "/")) {
+        const pMatch = readFile(infoPath, "/").match(/^Path=(.+)$/m);
+        if (pMatch) originalPath = pMatch[1].trim();
+      }
+
+      const parent = dirname(originalPath);
+      if (!exists(parent, "/")) {
+        await mkdir(parent, { cwd: "/", recursive: true });
+      }
+
+      let targetPath = originalPath;
+      if (exists(targetPath, "/")) {
+        const base = basename(originalPath);
+        const dot = base.lastIndexOf(".");
+        let counter = 2;
+        while (exists(targetPath, "/")) {
+          const alt =
+            dot > 0
+              ? `${base.slice(0, dot)} (restored ${counter})${base.slice(dot)}`
+              : `${base} (restored ${counter})`;
+          targetPath = joinPath(parent, alt);
+          counter += 1;
+        }
+      }
+
+      await move(trashedPath, targetPath, "/");
+      if (exists(infoPath, "/")) await remove(infoPath, { cwd: "/" });
+      emitChange({ type: "restore", trashName, to: targetPath });
+      return targetPath;
+    }
+
+    async function deleteFromTrash(trashName) {
+      const trashedPath = joinPath(TRASH_FILES_DIR, trashName);
+      const infoPath = joinPath(TRASH_INFO_DIR, `${trashName}.trashinfo`);
+      if (exists(trashedPath, "/")) {
+        const node = stat(trashedPath, "/");
+        await remove(trashedPath, { cwd: "/", recursive: node.type === "dir" });
+      }
+      if (exists(infoPath, "/")) {
+        await remove(infoPath, { cwd: "/" });
+      }
+      emitChange({ type: "trash-delete", trashName });
+    }
+
+    async function emptyTrash() {
+      const items = listTrash();
+      for (const item of items) {
+        await deleteFromTrash(item.trashName);
+      }
+      emitChange({ type: "trash-empty" });
+    }
+
     async function reset() {
       const allPaths = Array.from(nodes.keys());
       nodes.clear();
@@ -788,6 +918,8 @@
 
     return {
       HOME_PATH,
+      TRASH_DIR,
+      TRASH_FILES_DIR,
       FSError,
       init,
       onChange,
@@ -808,6 +940,12 @@
       copy,
       chmod,
       rename,
+      moveToTrash,
+      listTrash,
+      getTrashCount,
+      restoreFromTrash,
+      deleteFromTrash,
+      emptyTrash,
       reset,
       path: {
         normalize: normalizePath,

@@ -13,9 +13,28 @@ const systemMenuBtn = document.getElementById("system-menu-btn");
 const quickSettingsMenu = document.getElementById("quick-settings");
 const darkStyleBtn = document.getElementById("dark-style-btn");
 
+const clockBtn = document.getElementById("clock-btn");
+const calendarPopover = document.getElementById("calendar-popover");
+const calWeekday = document.getElementById("cal-weekday");
+const calFullDate = document.getElementById("cal-full-date");
+const calMonthLabel = document.getElementById("cal-month-label");
+const calDaysGrid = document.getElementById("cal-days-grid");
+const calPrevBtn = document.getElementById("cal-prev-btn");
+const calNextBtn = document.getElementById("cal-next-btn");
+const dndToggleBtn = document.getElementById("dnd-toggle-btn");
+
+const activitiesBtn = document.getElementById("activities-btn");
+const activitiesOverview = document.getElementById("activities-overview");
+const overviewSearchInput = document.getElementById("overview-search-input");
+const overviewSearchResults = document.getElementById("overview-search-results");
+const overviewWindowsGrid = document.getElementById("overview-windows-grid");
+const overviewWsMain = document.getElementById("overview-ws-main");
+
 const showAppsBtn = document.getElementById("show-apps-btn");
 const appLauncher = document.getElementById("app-launcher");
 const launcherButtons = document.querySelectorAll(".launcher-item[data-launch-app]");
+const dockTrashBtn = document.getElementById("dock-trash-btn");
+const dockTrashIcon = document.getElementById("dock-trash-icon");
 
 /**
  * Formats the current date/time like Ubuntu's top bar: "Dec 21  18:12".
@@ -81,9 +100,219 @@ function setQuickSettingsOpen(isOpen) {
   systemMenuBtn.setAttribute("aria-expanded", String(isOpen));
 }
 
+function setCalendarOpen(isOpen) {
+  calendarPopover.hidden = !isOpen;
+  clockBtn.setAttribute("aria-expanded", String(isOpen));
+  if (isOpen) renderCalendar();
+}
+
+function setActivitiesOpen(isOpen) {
+  activitiesOverview.hidden = !isOpen;
+  activitiesBtn.setAttribute("aria-expanded", String(isOpen));
+  const dots = activitiesBtn.querySelectorAll(".workspace-dot");
+  if (dots[0]) dots[0].classList.toggle("active", !isOpen);
+  if (isOpen) {
+    renderActivitiesOverview();
+    overviewSearchInput.value = "";
+    overviewSearchResults.hidden = true;
+    requestAnimationFrame(() => overviewSearchInput.focus());
+  }
+}
+
 function setLauncherOpen(isOpen) {
   appLauncher.hidden = !isOpen;
   showAppsBtn.setAttribute("aria-expanded", String(isOpen));
+}
+
+function closeAllOverlays() {
+  setQuickSettingsOpen(false);
+  setCalendarOpen(false);
+  setActivitiesOpen(false);
+  setLauncherOpen(false);
+}
+
+// Calendar state & renderer (matching Ubuntu 24.04 Date/Notifications popover)
+const calViewDate = new Date();
+calViewDate.setDate(1);
+
+function renderCalendar() {
+  const today = new Date();
+  calWeekday.textContent = today.toLocaleDateString("en-US", { weekday: "long" });
+  calFullDate.textContent = today.toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+  }).replace(",", "");
+  calMonthLabel.textContent = calViewDate.toLocaleDateString("en-US", { month: "long" });
+
+  calDaysGrid.textContent = "";
+  const year = calViewDate.getFullYear();
+  const month = calViewDate.getMonth();
+  const firstDow = new Date(year, month, 1).getDay();
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const daysInPrev = new Date(year, month, 0).getDate();
+
+  for (let i = 0; i < 42; i += 1) {
+    const cell = document.createElement("span");
+    cell.className = "cal-day";
+    let dayNum;
+    let cellMonth = month;
+    let cellYear = year;
+
+    if (i < firstDow) {
+      dayNum = daysInPrev - firstDow + i + 1;
+      cell.classList.add("other-month");
+      cellMonth = month - 1;
+    } else if (i >= firstDow + daysInMonth) {
+      dayNum = i - (firstDow + daysInMonth) + 1;
+      cell.classList.add("other-month");
+      cellMonth = month + 1;
+    } else {
+      dayNum = i - firstDow + 1;
+    }
+
+    const dObj = new Date(cellYear, cellMonth, dayNum);
+    if (
+      dObj.getFullYear() === today.getFullYear() &&
+      dObj.getMonth() === today.getMonth() &&
+      dObj.getDate() === today.getDate()
+    ) {
+      cell.classList.add("today");
+    }
+
+    cell.textContent = String(dayNum).padStart(2, "0");
+    calDaysGrid.appendChild(cell);
+  }
+}
+
+function setupCalendarAndNotifications() {
+  clockBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const openNext = calendarPopover.hidden;
+    closeAllOverlays();
+    setCalendarOpen(openNext);
+  });
+
+  calendarPopover.addEventListener("click", (event) => {
+    event.stopPropagation();
+  });
+
+  calPrevBtn.addEventListener("click", () => {
+    calViewDate.setMonth(calViewDate.getMonth() - 1);
+    renderCalendar();
+  });
+
+  calNextBtn.addEventListener("click", () => {
+    calViewDate.setMonth(calViewDate.getMonth() + 1);
+    renderCalendar();
+  });
+
+  dndToggleBtn.addEventListener("click", () => {
+    const next = dndToggleBtn.getAttribute("aria-checked") !== "true";
+    dndToggleBtn.setAttribute("aria-checked", String(next));
+  });
+}
+
+// Activities Overview renderer (shows live open windows + app search)
+const SEARCHABLE_APPS = [
+  { id: "terminal", name: "Terminal", icon: "assets/icons/yaru/terminal.png" },
+  { id: "files", name: "Files", icon: "assets/icons/yaru/files.png" },
+  { id: "settings", name: "Settings", icon: "assets/icons/yaru/settings.png" },
+];
+
+function renderActivitiesOverview() {
+  overviewWindowsGrid.textContent = "";
+  const windows = windowManager ? windowManager.getOpenWindows() : [];
+
+  if (windows.length === 0) {
+    const note = document.createElement("div");
+    note.className = "overview-empty-note";
+    note.textContent = "No open windows — search above or pick an app from the dock";
+    overviewWindowsGrid.appendChild(note);
+    return;
+  }
+
+  windows.forEach((win) => {
+    const tile = document.createElement("button");
+    tile.type = "button";
+    const isTerm = win.id === "terminal";
+    tile.className = `overview-win-tile ${isTerm ? "is-terminal" : ""}`.trim();
+
+    const header = document.createElement("div");
+    header.className = "overview-win-header";
+    header.textContent = win.title;
+
+    const preview = document.createElement("div");
+    preview.className = "overview-win-preview";
+    preview.textContent = isTerm ? "ubuntu@ubuntu-web:~$" : win.title;
+
+    const badge = document.createElement("img");
+    badge.className = "overview-win-badge";
+    badge.src = win.icon || "assets/icons/yaru/files.png";
+    badge.alt = "";
+
+    tile.append(header, preview, badge);
+    tile.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setActivitiesOpen(false);
+      windowManager.restoreOrFocus(win.id);
+    });
+    overviewWindowsGrid.appendChild(tile);
+  });
+}
+
+function setupActivitiesOverview() {
+  activitiesBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    const openNext = activitiesOverview.hidden;
+    closeAllOverlays();
+    setActivitiesOpen(openNext);
+  });
+
+  activitiesOverview.addEventListener("click", (event) => {
+    if (event.target === activitiesOverview || event.target === overviewWsMain) {
+      setActivitiesOpen(false);
+    }
+    event.stopPropagation();
+  });
+
+  overviewSearchInput.addEventListener("input", () => {
+    const q = overviewSearchInput.value.trim().toLowerCase();
+    overviewSearchResults.textContent = "";
+    if (!q) {
+      overviewSearchResults.hidden = true;
+      return;
+    }
+    const matches = SEARCHABLE_APPS.filter((a) => a.name.toLowerCase().includes(q));
+    if (matches.length === 0) {
+      overviewSearchResults.hidden = true;
+      return;
+    }
+    matches.forEach((app) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "overview-result-btn";
+      const img = document.createElement("img");
+      img.src = app.icon;
+      img.alt = "";
+      const label = document.createElement("span");
+      label.textContent = app.name;
+      btn.append(img, label);
+      btn.addEventListener("click", () => {
+        setActivitiesOpen(false);
+        if (windowManager) windowManager.openApp(app.id);
+      });
+      overviewSearchResults.appendChild(btn);
+    });
+    overviewSearchResults.hidden = false;
+  });
+
+  overviewSearchInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      const first = overviewSearchResults.querySelector(".overview-result-btn");
+      if (first) first.click();
+    }
+  });
 }
 
 /**
@@ -92,8 +321,9 @@ function setLauncherOpen(isOpen) {
 function setupQuickSettings() {
   systemMenuBtn.addEventListener("click", (event) => {
     event.stopPropagation();
-    setLauncherOpen(false);
-    setQuickSettingsOpen(quickSettingsMenu.hidden);
+    const openNext = quickSettingsMenu.hidden;
+    closeAllOverlays();
+    setQuickSettingsOpen(openNext);
   });
 
   quickSettingsMenu.addEventListener("click", (event) => {
@@ -106,29 +336,86 @@ function setupQuickSettings() {
 }
 
 const fs = window.UbuntuFS.createFilesystem();
+let windowManager = null;
+let filesController = null;
+
+function updateTrashDockIcon() {
+  if (!dockTrashIcon || !dockTrashBtn) return;
+  const count = fs.getTrashCount();
+  const isFull = count > 0;
+  dockTrashIcon.src = isFull
+    ? "assets/icons/yaru/trash-full.png"
+    : "assets/icons/yaru/trash.png";
+  dockTrashBtn.dataset.tooltip = isFull ? `Trash (${count})` : "Trash";
+  dockTrashBtn.setAttribute("aria-label", isFull ? `Trash (${count} items)` : "Trash");
+}
+
+function openTrashInFiles() {
+  if (!windowManager) return;
+  windowManager.openApp("files");
+  if (filesController && typeof filesController.navigateTo === "function") {
+    filesController.navigateTo(fs.TRASH_FILES_DIR);
+  }
+}
 
 /**
- * Registry of runnable desktop applications (connected to shared FS).
+ * Opens any file in its own floating Ubuntu Text Editor window (Nautilus behavior).
+ */
+function openFileInEditor(filePath) {
+  if (!windowManager) return;
+  const winId = `editor:${filePath}`;
+  const baseName = fs.path.basename(filePath);
+
+  windowManager.openDynamicWindow(winId, {
+    title: `${baseName} — Text Editor`,
+    icon: "assets/icons/yaru/text-editor.png",
+    width: 680,
+    height: 460,
+    createContent: () =>
+      window.UbuntuApps.createTextEditorApp({
+        fs,
+        filePath,
+        onDirtyChange(isDirty) {
+          windowManager.setWindowTitle(
+            winId,
+            `${isDirty ? "• " : ""}${baseName} — Text Editor`
+          );
+        },
+        onOpenTerminal: () => windowManager.openApp("terminal"),
+      }),
+  });
+}
+
+/**
+ * Registry of runnable desktop applications (official Ubuntu 24.04 Yaru icons).
  */
 const APPS = {
   terminal: {
     title: "ubuntu@ubuntu-web: ~",
-    icon: "assets/icons/terminal.svg",
-    width: 680,
-    height: 430,
+    icon: "assets/icons/yaru/terminal.png",
+    width: 700,
+    height: 450,
     contentClass: "window-body-terminal",
     createContent: () => window.UbuntuApps.createTerminalApp({ fs }),
   },
   files: {
     title: "Files",
-    icon: "assets/icons/files.svg",
-    width: 820,
-    height: 500,
-    createContent: () => window.UbuntuApps.createFilesApp({ fs }),
+    icon: "assets/icons/yaru/files.png",
+    width: 840,
+    height: 520,
+    createContent: () => {
+      const el = window.UbuntuApps.createFilesApp({
+        fs,
+        onOpenFile: openFileInEditor,
+        onOpenTerminal: () => windowManager && windowManager.openApp("terminal"),
+      });
+      filesController = el._filesApi || null;
+      return el;
+    },
   },
   settings: {
     title: "Settings",
-    icon: "assets/icons/settings.svg",
+    icon: "assets/icons/yaru/settings.png",
     width: 680,
     height: 460,
     createContent: () =>
@@ -162,18 +449,30 @@ function setupDesktopApps() {
     apps: APPS,
     onStateChange: updateDockIndicator,
   });
+  windowManager = wm;
 
   dockAppButtons.forEach((button) => {
     button.addEventListener("click", () => {
-      setLauncherOpen(false);
+      closeAllOverlays();
       wm.openApp(button.dataset.app, { toggleIfFocused: true });
     });
   });
 
+  if (dockTrashBtn) {
+    dockTrashBtn.addEventListener("click", () => {
+      closeAllOverlays();
+      openTrashInFiles();
+    });
+  }
+
+  fs.onChange(updateTrashDockIcon);
+  updateTrashDockIcon();
+
   showAppsBtn.addEventListener("click", (event) => {
     event.stopPropagation();
-    setQuickSettingsOpen(false);
-    setLauncherOpen(appLauncher.hidden);
+    const openNext = appLauncher.hidden;
+    closeAllOverlays();
+    setLauncherOpen(openNext);
   });
 
   appLauncher.addEventListener("click", (event) => {
@@ -208,14 +507,12 @@ function setupDesktopApps() {
   });
 
   document.addEventListener("click", () => {
-    setQuickSettingsOpen(false);
-    setLauncherOpen(false);
+    closeAllOverlays();
   });
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
-      setQuickSettingsOpen(false);
-      setLauncherOpen(false);
+      closeAllOverlays();
     }
   });
 }
@@ -225,6 +522,8 @@ async function bootDesktop() {
   updateClock();
   setInterval(updateClock, 1000);
   setupQuickSettings();
+  setupCalendarAndNotifications();
+  setupActivitiesOverview();
   await fs.init();
   setupDesktopApps();
 }

@@ -1,78 +1,79 @@
-// Ubuntu Web Desktop — File Manager Interface (Milestone 4: M4.4, M4.5, M4.7)
-// Connected to the shared IndexedDB-backed filesystem (window.UbuntuFS).
+// Ubuntu Web Desktop — File Manager (GNOME Files / Nautilus style)
+// Exact Ubuntu 24.04 Yaru icons, double-click opens files in floating Text Editor
+// windows, right-click context menu, keyboard shortcuts, and centered Properties dialog.
 
 (function () {
+  const YARU_DIR = "assets/icons/yaru";
+
   const SIDEBAR_ITEMS = [
-    { label: "Home", path: "/home/ubuntu" },
-    { label: "Desktop", path: "/home/ubuntu/Desktop" },
-    { label: "Documents", path: "/home/ubuntu/Documents" },
-    { label: "Downloads", path: "/home/ubuntu/Downloads" },
-    { label: "Pictures", path: "/home/ubuntu/Pictures" },
-    { label: "Syscalls Lab", path: "/home/ubuntu/Documents/syscalls" },
-    { label: "File System (/)", path: "/" },
+    { label: "Home", path: "/home/ubuntu", icon: `${YARU_DIR}/home.png` },
+    { label: "Desktop", path: "/home/ubuntu/Desktop", icon: `${YARU_DIR}/folder-desk.png` },
+    { label: "Documents", path: "/home/ubuntu/Documents", icon: `${YARU_DIR}/folder-docs.png` },
+    { label: "Downloads", path: "/home/ubuntu/Downloads", icon: `${YARU_DIR}/folder-dl.png` },
+    { label: "Pictures", path: "/home/ubuntu/Pictures", icon: `${YARU_DIR}/folder-pics.png` },
+    { label: "Trash", path: "/home/ubuntu/.local/share/Trash/files", icon: `${YARU_DIR}/trash.png`, isTrash: true },
+    { label: "Syscalls Lab", path: "/home/ubuntu/Documents/syscalls", icon: `${YARU_DIR}/folder.png` },
+    { label: "Other Locations (/)", path: "/", icon: `${YARU_DIR}/folder.png` },
   ];
 
-  function createItemIcon(type) {
-    const svgNS = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(svgNS, "svg");
-    svg.setAttribute("viewBox", "0 0 48 48");
-    svg.setAttribute("aria-hidden", "true");
-    svg.classList.add("fm-entry-icon");
-
-    if (type === "dir") {
-      const back = document.createElementNS(svgNS, "path");
-      back.setAttribute(
-        "d",
-        "M6 12a4 4 0 0 1 4-4h10l4 4h14a4 4 0 0 1 4 4v20a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V12z"
-      );
-      back.setAttribute("fill", "#e95420");
-      const front = document.createElementNS(svgNS, "path");
-      front.setAttribute(
-        "d",
-        "M6 18a4 4 0 0 1 4-4h28a4 4 0 0 1 4 4v18a4 4 0 0 1-4 4H10a4 4 0 0 1-4-4V18z"
-      );
-      front.setAttribute("fill", "#9b9ca3");
-      svg.append(back, front);
-    } else {
-      const doc = document.createElementNS(svgNS, "path");
-      doc.setAttribute(
-        "d",
-        "M12 6h16l10 10v24a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"
-      );
-      doc.setAttribute("fill", "#e4e4e8");
-      doc.setAttribute("stroke", "#9b9ca3");
-      doc.setAttribute("stroke-width", "1.6");
-      const fold = document.createElementNS(svgNS, "path");
-      fold.setAttribute("d", "M28 6v8a2 2 0 0 0 2 2h8");
-      fold.setAttribute("fill", "#c7c8ce");
-      const l1 = document.createElementNS(svgNS, "path");
-      l1.setAttribute("d", "M16 24h16M16 30h16M16 36h10");
-      l1.setAttribute("stroke", "#6e6f76");
-      l1.setAttribute("stroke-width", "2");
-      l1.setAttribute("stroke-linecap", "round");
-      svg.append(doc, fold, l1);
+  /**
+   * Returns the official Ubuntu Yaru icon path for a file or folder node.
+   */
+  function getNodeIconPath(node) {
+    if (node.type === "dir") {
+      if (node.path === "/home/ubuntu") return `${YARU_DIR}/home.png`;
+      if (node.path === "/home/ubuntu/Desktop") return `${YARU_DIR}/folder-desk.png`;
+      if (node.path === "/home/ubuntu/Documents") return `${YARU_DIR}/folder-docs.png`;
+      if (node.path === "/home/ubuntu/Downloads") return `${YARU_DIR}/folder-dl.png`;
+      if (node.path === "/home/ubuntu/Pictures") return `${YARU_DIR}/folder-pics.png`;
+      return `${YARU_DIR}/folder.png`;
     }
 
-    return svg;
+    const name = node.name.toLowerCase();
+    const isBinary =
+      typeof node.content === "string" && node.content.startsWith("#!ubuntu-web-bin\n");
+
+    if (isBinary) return `${YARU_DIR}/file-exec.png`;
+    if (name.endsWith(".c") || name.endsWith(".h")) return `${YARU_DIR}/file-c.png`;
+    if (name.endsWith(".cpp") || name.endsWith(".cc") || name.endsWith(".cxx") || name.endsWith(".hpp")) {
+      return `${YARU_DIR}/file-cpp.png`;
+    }
+    if (name.endsWith(".sh") || ((node.mode ?? 0o644) & 0o111) !== 0) {
+      return `${YARU_DIR}/file-sh.png`;
+    }
+    return `${YARU_DIR}/file-text.png`;
+  }
+
+  function createIconImg(src, className = "fm-entry-icon") {
+    const img = document.createElement("img");
+    img.src = src;
+    img.alt = "";
+    img.className = className;
+    img.draggable = false;
+    return img;
   }
 
   /**
-   * Builds the Files (Nautilus-style) app connected to the shared filesystem.
-   * @param {{ fs: ReturnType<typeof window.UbuntuFS.createFilesystem> }} options
+   * Builds the Nautilus-style Files app connected to the shared IndexedDB filesystem.
+   * @param {{
+   *   fs: ReturnType<typeof window.UbuntuFS.createFilesystem>,
+   *   onOpenFile?: (filePath: string) => void,
+   *   onOpenTerminal?: (dirPath: string) => void
+   * }} options
    */
-  function createFilesApp({ fs }) {
+  function createFilesApp({ fs, onOpenFile, onOpenTerminal }) {
     let currentPath = fs.HOME_PATH;
     const backStack = [];
     const forwardStack = [];
     let selectedName = null;
-    let openFilePath = null;
     let viewMode = "grid"; // "grid" | "list"
     let showHidden = false;
     let searchQuery = "";
-    let statusOverride = null; // { text: string, isError: boolean } | null
+    let statusOverride = null;
 
     const app = document.createElement("div");
     app.className = "files-app";
+    app.tabIndex = -1;
 
     // Sidebar
     const sidebar = document.createElement("aside");
@@ -83,11 +84,14 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "fm-sidebar-item";
-      btn.textContent = item.label;
       btn.dataset.path = item.path;
+      const icon = createIconImg(item.icon, "fm-sidebar-icon");
+      const label = document.createElement("span");
+      label.textContent = item.label;
+      btn.append(icon, label);
       btn.addEventListener("click", () => navigateTo(item.path));
       sidebar.appendChild(btn);
-      return btn;
+      return { btn, item, icon };
     });
 
     // Main panel
@@ -105,7 +109,7 @@
     backBtn.type = "button";
     backBtn.className = "fm-tool-btn";
     backBtn.textContent = "‹";
-    backBtn.title = "Back";
+    backBtn.title = "Back (Backspace)";
     backBtn.setAttribute("aria-label", "Back");
 
     const forwardBtn = document.createElement("button");
@@ -131,31 +135,19 @@
     newFolderBtn.type = "button";
     newFolderBtn.className = "fm-tool-btn fm-action-btn";
     newFolderBtn.textContent = "+ Folder";
-    newFolderBtn.title = "Create folder";
+    newFolderBtn.title = "New folder";
 
     const newFileBtn = document.createElement("button");
     newFileBtn.type = "button";
     newFileBtn.className = "fm-tool-btn fm-action-btn";
     newFileBtn.textContent = "+ File";
-    newFileBtn.title = "Create file";
-
-    const renameBtn = document.createElement("button");
-    renameBtn.type = "button";
-    renameBtn.className = "fm-tool-btn fm-action-btn";
-    renameBtn.textContent = "Rename";
-    renameBtn.title = "Rename selected item";
-
-    const deleteBtn = document.createElement("button");
-    deleteBtn.type = "button";
-    deleteBtn.className = "fm-tool-btn fm-action-btn fm-danger-btn";
-    deleteBtn.textContent = "Delete";
-    deleteBtn.title = "Delete selected item";
+    newFileBtn.title = "New document";
 
     const infoBtn = document.createElement("button");
     infoBtn.type = "button";
     infoBtn.className = "fm-tool-btn fm-action-btn";
-    infoBtn.textContent = "Info";
-    infoBtn.title = "View properties & permissions";
+    infoBtn.textContent = "Properties";
+    infoBtn.title = "Properties & permissions";
 
     const hiddenBtn = document.createElement("button");
     hiddenBtn.type = "button";
@@ -169,64 +161,53 @@
     viewToggleBtn.textContent = "List";
     viewToggleBtn.title = "Toggle Grid / List view";
 
+    const restoreBtn = document.createElement("button");
+    restoreBtn.type = "button";
+    restoreBtn.className = "fm-tool-btn fm-action-btn fm-save-btn";
+    restoreBtn.textContent = "Restore";
+    restoreBtn.hidden = true;
+
+    const emptyTrashBtn = document.createElement("button");
+    emptyTrashBtn.type = "button";
+    emptyTrashBtn.className = "fm-tool-btn fm-action-btn fm-danger-btn";
+    emptyTrashBtn.textContent = "Empty Trash";
+    emptyTrashBtn.hidden = true;
+
     toolbar.append(
       navBtns,
       breadcrumbs,
       searchInput,
       newFolderBtn,
       newFileBtn,
-      renameBtn,
-      deleteBtn,
+      restoreBtn,
+      emptyTrashBtn,
       infoBtn,
       hiddenBtn,
       viewToggleBtn
     );
 
-    // Entries area + editable file preview pane
+    // Entries area (full width — files open in real floating Text Editor windows!)
     const entriesWrap = document.createElement("div");
     entriesWrap.className = "fm-entries-wrap";
 
     const entries = document.createElement("div");
     entries.className = "fm-entries grid";
 
-    const previewPane = document.createElement("div");
-    previewPane.className = "fm-preview";
-    previewPane.hidden = true;
+    // Right-click context menu (Ubuntu Nautilus style)
+    const contextMenu = document.createElement("div");
+    contextMenu.className = "fm-context-menu";
+    contextMenu.hidden = true;
 
-    const previewHeader = document.createElement("div");
-    previewHeader.className = "fm-preview-header";
+    // Centered Properties modal dialog
+    const propsOverlay = document.createElement("div");
+    propsOverlay.className = "fm-props-overlay";
+    propsOverlay.hidden = true;
 
-    const previewTitle = document.createElement("strong");
-    previewTitle.className = "fm-preview-title";
+    const propsCard = document.createElement("div");
+    propsCard.className = "fm-props-card";
+    propsOverlay.appendChild(propsCard);
 
-    const previewActions = document.createElement("div");
-    previewActions.className = "fm-preview-actions";
-
-    const saveFileBtn = document.createElement("button");
-    saveFileBtn.type = "button";
-    saveFileBtn.className = "fm-tool-btn fm-save-btn";
-    saveFileBtn.textContent = "Save";
-
-    const previewCloseBtn = document.createElement("button");
-    previewCloseBtn.type = "button";
-    previewCloseBtn.className = "fm-tool-btn";
-    previewCloseBtn.textContent = "×";
-    previewCloseBtn.setAttribute("aria-label", "Close preview");
-
-    previewActions.append(saveFileBtn, previewCloseBtn);
-    previewHeader.append(previewTitle, previewActions);
-
-    const previewEditor = document.createElement("textarea");
-    previewEditor.className = "fm-preview-editor";
-    previewEditor.spellcheck = false;
-    previewEditor.setAttribute("aria-label", "File contents");
-
-    const propsBox = document.createElement("dl");
-    propsBox.className = "fm-props";
-    propsBox.hidden = true;
-
-    previewPane.append(previewHeader, previewEditor, propsBox);
-    entriesWrap.append(entries, previewPane);
+    entriesWrap.append(entries, contextMenu, propsOverlay);
 
     // Status bar
     const statusBar = document.createElement("div");
@@ -246,61 +227,215 @@
       statusBar.classList.remove("error");
     }
 
-    function openPreview(node) {
-      openFilePath = node.path;
-      previewTitle.textContent = node.name;
-      previewEditor.hidden = false;
-      saveFileBtn.hidden = false;
-      propsBox.hidden = true;
-      previewEditor.value = fs.readFile(node.path, "/");
-      previewPane.hidden = false;
+    function hideContextMenu() {
+      contextMenu.hidden = true;
+      contextMenu.textContent = "";
+    }
+
+    function showContextMenu(clientX, clientY, items) {
+      contextMenu.textContent = "";
+      items.forEach((item) => {
+        if (item === "sep") {
+          const hr = document.createElement("hr");
+          hr.className = "fm-ctx-sep";
+          contextMenu.appendChild(hr);
+          return;
+        }
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `fm-ctx-item ${item.danger ? "danger" : ""}`.trim();
+        btn.textContent = item.label;
+        btn.addEventListener("click", (event) => {
+          event.stopPropagation();
+          hideContextMenu();
+          item.action();
+        });
+        contextMenu.appendChild(btn);
+      });
+
+      const wrapRect = entriesWrap.getBoundingClientRect();
+      contextMenu.hidden = false;
+      const menuW = 190;
+      const menuH = Math.max(120, items.length * 32);
+      const x = Math.min(Math.max(4, clientX - wrapRect.left), Math.max(4, wrapRect.width - menuW));
+      const y = Math.min(Math.max(4, clientY - wrapRect.top), Math.max(4, wrapRect.height - menuH));
+      contextMenu.style.left = `${x}px`;
+      contextMenu.style.top = `${y}px`;
+    }
+
+    function closeProperties() {
+      propsOverlay.hidden = true;
+      propsCard.textContent = "";
     }
 
     function openProperties(node) {
-      openFilePath = null;
-      previewTitle.textContent = `${node.name} — Properties`;
-      previewEditor.hidden = true;
-      saveFileBtn.hidden = true;
-      propsBox.hidden = false;
-      propsBox.textContent = "";
+      propsCard.textContent = "";
 
-      const modeOctal = (node.mode ?? (node.type === "dir" ? 0o755 : 0o644)).toString(8).padStart(3, "0");
+      const header = document.createElement("div");
+      header.className = "fm-props-header";
+      const icon = createIconImg(getNodeIconPath(node), "fm-props-icon");
+      const titleBox = document.createElement("div");
+      const title = document.createElement("h3");
+      title.textContent = node.name;
+      const subtitle = document.createElement("span");
+      subtitle.textContent = node.type === "dir" ? "Folder" : "Document / File";
+      titleBox.append(title, subtitle);
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "fm-tool-btn";
+      closeBtn.textContent = "×";
+      closeBtn.setAttribute("aria-label", "Close properties");
+      closeBtn.addEventListener("click", closeProperties);
+      header.append(icon, titleBox, closeBtn);
+
+      const modeOctal = (node.mode ?? (node.type === "dir" ? 0o755 : 0o644))
+        .toString(8)
+        .padStart(3, "0");
+
+      const dl = document.createElement("dl");
+      dl.className = "fm-props-grid";
       const rows = [
-        ["Name", node.name],
-        ["Path", node.path],
-        ["Type", node.type === "dir" ? "Directory" : "File"],
-        ["Size", node.type === "dir" ? "4096 B" : fs.formatSize(node.size || 0)],
+        ["Location", fs.path.dirname(node.path)],
+        ["Full Path", node.path],
+        ["Size", node.type === "dir" ? "4096 bytes" : fs.formatSize(node.size || 0)],
         ["Permissions", `${fs.formatPermissions(node)} (0${modeOctal})`],
         ["Inode", String(node.inode ?? 0)],
         ["Modified", new Date(node.updatedAt || Date.now()).toLocaleString()],
       ];
-
       rows.forEach(([k, v]) => {
         const dt = document.createElement("dt");
         dt.textContent = k;
         const dd = document.createElement("dd");
         dd.textContent = v;
-        propsBox.append(dt, dd);
+        dl.append(dt, dd);
       });
-      previewPane.hidden = false;
+
+      propsCard.append(header, dl);
+      propsOverlay.hidden = false;
     }
 
-    function closePreview() {
-      openFilePath = null;
-      previewPane.hidden = true;
-    }
-
-    previewCloseBtn.addEventListener("click", closePreview);
-
-    saveFileBtn.addEventListener("click", async () => {
-      if (!openFilePath) return;
-      try {
-        await fs.writeFile(openFilePath, previewEditor.value, "/");
-        setStatus(`Saved ${fs.path.basename(openFilePath)}`);
-      } catch (err) {
-        setStatus(err.message || "Failed to save file.", true);
-      }
+    propsOverlay.addEventListener("click", (event) => {
+      if (event.target === propsOverlay) closeProperties();
     });
+
+    function openNode(node) {
+      if (node.type === "dir") {
+        navigateTo(node.path);
+        return;
+      }
+
+      const isBinary =
+        typeof node.content === "string" && node.content.startsWith("#!ubuntu-web-bin\n");
+      if (isBinary) {
+        setStatus(`Compiled executable "${node.name}" — run ./${node.name} in Terminal.`);
+        if (onOpenTerminal) onOpenTerminal(fs.path.dirname(node.path));
+        return;
+      }
+
+      if (onOpenFile) {
+        onOpenFile(node.path);
+      }
+    }
+
+    async function createNewFolder() {
+      const requested = window.prompt("New folder name:", "New Folder");
+      if (requested === null) return;
+      try {
+        const clean = requested.trim();
+        const created = await fs.mkdir(fs.path.join(currentPath, clean), { cwd: "/" });
+        selectedName = created.name;
+        setStatus(`Created folder "${created.name}".`);
+        render();
+      } catch (err) {
+        setStatus(err.message || "Could not create folder.", true);
+      }
+    }
+
+    async function createNewFile() {
+      const requested = window.prompt("New file name (e.g. main.c, notes.txt):", "untitled.txt");
+      if (requested === null) return;
+      try {
+        const clean = requested.trim();
+        if (!clean || clean.includes("/")) {
+          throw new fs.FSError("EINVAL", "Enter a valid file name without '/'.");
+        }
+        const targetPath = fs.path.join(currentPath, clean);
+        if (fs.exists(targetPath, "/")) {
+          throw new fs.FSError("EEXIST", `'${clean}' already exists.`);
+        }
+        const created = await fs.writeFile(targetPath, "", "/");
+        selectedName = created.name;
+        setStatus(`Created file "${created.name}".`);
+        render();
+        if (onOpenFile) onOpenFile(created.path);
+      } catch (err) {
+        setStatus(err.message || "Could not create file.", true);
+      }
+    }
+
+    async function renameSelected() {
+      if (!selectedName) return;
+      const requested = window.prompt(`Rename "${selectedName}" to:`, selectedName);
+      if (requested === null || requested.trim() === selectedName) return;
+      const oldPath = fs.path.join(currentPath, selectedName);
+      try {
+        const renamed = await fs.rename(oldPath, requested, "/");
+        selectedName = renamed.name;
+        setStatus(`Renamed to "${renamed.name}".`);
+        render();
+      } catch (err) {
+        setStatus(err.message || "Could not rename item.", true);
+      }
+    }
+
+    function isTrashView() {
+      return currentPath === fs.TRASH_FILES_DIR;
+    }
+
+    async function deleteSelected() {
+      if (!selectedName) return;
+      const targetPath = fs.path.join(currentPath, selectedName);
+      try {
+        if (isTrashView()) {
+          const confirmed = window.confirm(
+            `Permanently delete "${selectedName}"? This cannot be undone.`
+          );
+          if (!confirmed) return;
+          await fs.deleteFromTrash(selectedName);
+          setStatus(`Permanently deleted "${selectedName}".`);
+        } else {
+          await fs.moveToTrash(targetPath, "/");
+          setStatus(`Moved "${selectedName}" to Trash.`);
+        }
+        selectedName = null;
+        render();
+      } catch (err) {
+        setStatus(err.message || "Could not delete item.", true);
+      }
+    }
+
+    async function restoreSelected() {
+      if (!selectedName || !isTrashView()) return;
+      try {
+        const restoredTo = await fs.restoreFromTrash(selectedName);
+        setStatus(`Restored "${selectedName}" to ${fs.path.formatPrompt(restoredTo)}.`);
+        selectedName = null;
+        render();
+      } catch (err) {
+        setStatus(err.message || "Could not restore item.", true);
+      }
+    }
+
+    async function emptyAllTrash() {
+      const count = fs.getTrashCount();
+      if (count === 0) return;
+      const ok = window.confirm(`Permanently delete all ${count} item${count === 1 ? "" : "s"} in Trash?`);
+      if (!ok) return;
+      await fs.emptyTrash();
+      selectedName = null;
+      setStatus("Trash emptied.");
+      render();
+    }
 
     function getStorageLabel() {
       return fs.getStorageMode() === "indexeddb" ? "IndexedDB" : "In-memory";
@@ -312,15 +447,14 @@
         statusBar.classList.toggle("error", statusOverride.isError);
         return;
       }
-
       statusBar.classList.remove("error");
       if (selectedName) {
         const targetPath = fs.path.join(currentPath, selectedName);
         if (fs.exists(targetPath, "/")) {
           const node = fs.stat(targetPath, "/");
           const meta =
-            node.type === "dir" ? "Folder" : `File · ${fs.formatSize(node.size)}`;
-          statusBar.textContent = `${node.name} — ${meta} · ${getStorageLabel()}`;
+            node.type === "dir" ? "Folder" : `File · ${fs.formatSize(node.size || 0)}`;
+          statusBar.textContent = `"${node.name}" selected (${meta}) · Double-click to open · ${getStorageLabel()}`;
           return;
         }
       }
@@ -329,6 +463,14 @@
 
     function renderBreadcrumbs() {
       breadcrumbs.textContent = "";
+      if (isTrashView()) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "fm-crumb active";
+        btn.textContent = "Trash";
+        breadcrumbs.appendChild(btn);
+        return;
+      }
       const segments = [];
       const paths = [];
 
@@ -377,13 +519,25 @@
         selectedName = null;
       }
 
+      const inTrash = isTrashView();
+      const trashCount = fs.getTrashCount();
+
       backBtn.disabled = backStack.length === 0;
       forwardBtn.disabled = forwardStack.length === 0;
-      renameBtn.disabled = !selectedName;
-      deleteBtn.disabled = !selectedName;
+      infoBtn.disabled = !selectedName;
+      hiddenBtn.classList.toggle("active-toggle", showHidden);
+      newFolderBtn.hidden = inTrash;
+      newFileBtn.hidden = inTrash;
+      restoreBtn.hidden = !inTrash;
+      restoreBtn.disabled = !selectedName;
+      emptyTrashBtn.hidden = !inTrash;
+      emptyTrashBtn.disabled = trashCount === 0;
 
-      sidebarButtons.forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.path === currentPath);
+      sidebarButtons.forEach(({ btn, item, icon }) => {
+        btn.classList.toggle("active", item.path === currentPath);
+        if (item.isTrash) {
+          icon.src = trashCount > 0 ? `${YARU_DIR}/trash-full.png` : `${YARU_DIR}/trash.png`;
+        }
       });
 
       renderBreadcrumbs();
@@ -401,8 +555,7 @@
 
       if (selectedName && !items.some((item) => item.name === selectedName)) {
         selectedName = null;
-        renameBtn.disabled = true;
-        deleteBtn.disabled = true;
+        infoBtn.disabled = true;
       }
 
       const query = searchQuery.trim().toLowerCase();
@@ -412,13 +565,14 @@
           (!query || item.name.toLowerCase().includes(query))
       );
 
-      hiddenBtn.classList.toggle("active-toggle", showHidden);
-      infoBtn.disabled = !selectedName;
-
       if (visible.length === 0) {
         const empty = document.createElement("div");
         empty.className = "fm-empty";
-        empty.textContent = query ? "No matching files." : "This folder is empty.";
+        empty.textContent = inTrash
+          ? "Trash is empty."
+          : query
+          ? "No matching files."
+          : "Folder is empty.";
         entries.appendChild(empty);
       } else {
         visible.forEach((node) => {
@@ -426,22 +580,24 @@
           btn.type = "button";
           btn.className = `fm-entry ${selectedName === node.name ? "selected" : ""}`.trim();
 
+          const icon = createIconImg(getNodeIconPath(node), "fm-entry-icon");
           const nameSpan = document.createElement("span");
           nameSpan.className = "fm-entry-name";
           nameSpan.textContent = node.name;
 
-          btn.append(createItemIcon(node.type), nameSpan);
+          btn.append(icon, nameSpan);
 
           if (viewMode === "list") {
             const meta = document.createElement("span");
             meta.className = "fm-entry-meta";
             meta.textContent =
-              node.type === "dir" ? "Folder" : fs.formatSize(node.size);
+              node.type === "dir" ? "Folder" : fs.formatSize(node.size || 0);
             btn.appendChild(meta);
           }
 
           btn.addEventListener("click", (event) => {
             event.stopPropagation();
+            hideContextMenu();
             clearStatusOverride();
             selectedName = node.name;
             render();
@@ -449,11 +605,36 @@
 
           btn.addEventListener("dblclick", (event) => {
             event.stopPropagation();
+            hideContextMenu();
             clearStatusOverride();
-            if (node.type === "dir") {
-              navigateTo(node.path);
+            if (inTrash) {
+              openProperties(node);
             } else {
-              openPreview(node);
+              openNode(node);
+            }
+          });
+
+          btn.addEventListener("contextmenu", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            selectedName = node.name;
+            render();
+            if (inTrash) {
+              showContextMenu(event.clientX, event.clientY, [
+                { label: "Restore from Trash", action: restoreSelected },
+                { label: "Delete Permanently", danger: true, action: deleteSelected },
+                "sep",
+                { label: "Properties", action: () => openProperties(node) },
+              ]);
+            } else {
+              showContextMenu(event.clientX, event.clientY, [
+                { label: node.type === "dir" ? "Open" : "Open with Text Editor", action: () => openNode(node) },
+                "sep",
+                { label: "Rename…", action: renameSelected },
+                { label: "Move to Trash", danger: true, action: deleteSelected },
+                "sep",
+                { label: "Properties", action: () => openProperties(node) },
+              ]);
             }
           });
 
@@ -470,16 +651,14 @@
         setStatus(`Folder not found: ${nextPath}`, true);
         return;
       }
-
       if (pushHistory) {
         backStack.push(currentPath);
         forwardStack.length = 0;
       }
-
       currentPath = nextPath;
       selectedName = null;
+      hideContextMenu();
       clearStatusOverride();
-      closePreview();
       render();
     }
 
@@ -514,116 +693,78 @@
     infoBtn.addEventListener("click", () => {
       if (!selectedName) return;
       const targetPath = fs.path.join(currentPath, selectedName);
-      if (fs.exists(targetPath, "/")) {
-        openProperties(fs.stat(targetPath, "/"));
-      }
+      if (fs.exists(targetPath, "/")) openProperties(fs.stat(targetPath, "/"));
     });
 
-    app.addEventListener("keydown", (event) => {
-      if (event.ctrlKey && event.key.toLowerCase() === "h") {
-        event.preventDefault();
-        showHidden = !showHidden;
-        render();
-      }
-    });
-
-    newFolderBtn.addEventListener("click", async () => {
-      const requested = window.prompt("New folder name:", "New Folder");
-      if (requested === null) return;
-      try {
-        const clean = requested.trim();
-        const created = await fs.mkdir(fs.path.join(currentPath, clean), { cwd: "/" });
-        selectedName = created.name;
-        setStatus(`Created folder "${created.name}".`);
-        render();
-      } catch (err) {
-        setStatus(err.message || "Could not create folder.", true);
-      }
-    });
-
-    newFileBtn.addEventListener("click", async () => {
-      const requested = window.prompt("New file name (e.g. main.c, notes.txt):", "untitled.txt");
-      if (requested === null) return;
-      try {
-        const clean = requested.trim();
-        if (!clean || clean.includes("/")) {
-          throw new fs.FSError("EINVAL", "Enter a valid file name without '/'.");
-        }
-        const targetPath = fs.path.join(currentPath, clean);
-        if (fs.exists(targetPath, "/")) {
-          throw new fs.FSError("EEXIST", `'${clean}' already exists.`);
-        }
-        const created = await fs.writeFile(targetPath, "", "/");
-        selectedName = created.name;
-        setStatus(`Created file "${created.name}".`);
-        openPreview(created);
-        render();
-      } catch (err) {
-        setStatus(err.message || "Could not create file.", true);
-      }
-    });
-
-    renameBtn.addEventListener("click", async () => {
-      if (!selectedName) return;
-      const requested = window.prompt(`Rename "${selectedName}" to:`, selectedName);
-      if (requested === null || requested.trim() === selectedName) return;
-
-      const oldPath = fs.path.join(currentPath, selectedName);
-      try {
-        const renamed = await fs.rename(oldPath, requested, "/");
-        selectedName = renamed.name;
-        if (openFilePath === oldPath) {
-          openFilePath = renamed.path;
-          previewTitle.textContent = renamed.name;
-        }
-        setStatus(`Renamed to "${renamed.name}".`);
-        render();
-      } catch (err) {
-        setStatus(err.message || "Could not rename item.", true);
-      }
-    });
-
-    deleteBtn.addEventListener("click", async () => {
-      if (!selectedName) return;
-      const targetPath = fs.path.join(currentPath, selectedName);
-      try {
-        const node = fs.stat(targetPath, "/");
-        const isDir = node.type === "dir";
-        const confirmed = window.confirm(
-          isDir
-            ? `Delete folder "${node.name}" and everything inside it?`
-            : `Delete file "${node.name}"?`
-        );
-        if (!confirmed) return;
-
-        await fs.remove(targetPath, { cwd: "/", recursive: isDir });
-        if (openFilePath && (openFilePath === targetPath || openFilePath.startsWith(`${targetPath}/`))) {
-          closePreview();
-        }
-        selectedName = null;
-        setStatus(`Deleted "${node.name}".`);
-        render();
-      } catch (err) {
-        setStatus(err.message || "Could not delete item.", true);
-      }
-    });
+    newFolderBtn.addEventListener("click", createNewFolder);
+    newFileBtn.addEventListener("click", createNewFile);
+    restoreBtn.addEventListener("click", restoreSelected);
+    emptyTrashBtn.addEventListener("click", emptyAllTrash);
 
     entries.addEventListener("click", () => {
+      hideContextMenu();
       selectedName = null;
       clearStatusOverride();
       render();
     });
 
-    // Live sync whenever Terminal or another action updates the shared filesystem
-    const unsubscribe = fs.onChange(() => {
-      if (openFilePath && !fs.exists(openFilePath, "/")) {
-        closePreview();
+    entries.addEventListener("contextmenu", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (isTrashView()) {
+        showContextMenu(event.clientX, event.clientY, [
+          { label: "Empty Trash", danger: true, action: emptyAllTrash },
+        ]);
+        return;
       }
-      render();
+      showContextMenu(event.clientX, event.clientY, [
+        { label: "New Folder…", action: createNewFolder },
+        { label: "New Document…", action: createNewFile },
+        "sep",
+        {
+          label: "Open in Terminal",
+          action: () => {
+            if (onOpenTerminal) onOpenTerminal(currentPath);
+          },
+        },
+        {
+          label: showHidden ? "Hide Hidden Files" : "Show Hidden Files",
+          action: () => {
+            showHidden = !showHidden;
+            render();
+          },
+        },
+      ]);
     });
 
-    // Cleanup listener when the Files window closes
+    app.addEventListener("keydown", (event) => {
+      if (event.target === searchInput) return;
+      if (event.ctrlKey && event.key.toLowerCase() === "h") {
+        event.preventDefault();
+        showHidden = !showHidden;
+        render();
+      } else if (event.key === "Enter" && selectedName) {
+        const p = fs.path.join(currentPath, selectedName);
+        if (fs.exists(p, "/")) openNode(fs.stat(p, "/"));
+      } else if (event.key === "Backspace" && backStack.length > 0) {
+        event.preventDefault();
+        forwardStack.push(currentPath);
+        navigateTo(backStack.pop(), false);
+      } else if (event.key === "F2" && selectedName) {
+        event.preventDefault();
+        renameSelected();
+      } else if (event.key === "Delete" && selectedName) {
+        event.preventDefault();
+        deleteSelected();
+      } else if (event.key === "Escape") {
+        hideContextMenu();
+        closeProperties();
+      }
+    });
+
+    const unsubscribe = fs.onChange(() => render());
     app._onWindowClose = unsubscribe;
+    app._filesApi = { navigateTo };
 
     render();
     return app;

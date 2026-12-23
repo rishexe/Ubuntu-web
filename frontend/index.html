@@ -10,6 +10,7 @@
     <script src="shell.js" defer></script>
     <script src="windowManager.js" defer></script>
     <script src="apps/terminal.js" defer></script>
+    <script src="apps/textEditor.js" defer></script>
     <script src="apps/files.js" defer></script>
     <script src="apps/settings.js" defer></script>
     <script src="app.js" defer></script>
@@ -72,6 +73,94 @@
           </button>
         </div>
       </header>
+
+      <!-- Date / Calendar & Notifications Popup -->
+      <section
+        id="calendar-popover"
+        class="calendar-popover"
+        aria-label="Notifications and calendar"
+        hidden
+      >
+        <div class="cal-notifications">
+          <div class="cal-notif-empty">
+            <svg class="cal-bell-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3a6 6 0 0 0-6 6v4.2l-1.7 2.6a1 1 0 0 0 .8 1.5h13.8a1 1 0 0 0 .8-1.5L18 13.2V9a6 6 0 0 0-6-6Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+              <path d="M10 19.5a2 2 0 0 0 4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+            <span>No Notifications</span>
+          </div>
+
+          <div class="cal-dnd-row">
+            <span>Do Not Disturb</span>
+            <button
+              id="dnd-toggle-btn"
+              class="gnome-switch"
+              type="button"
+              role="switch"
+              aria-checked="false"
+              aria-label="Do Not Disturb"
+            >
+              <span class="gnome-switch-thumb" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="cal-side">
+          <div class="cal-today-header">
+            <span id="cal-weekday" class="cal-weekday">Wednesday</span>
+            <strong id="cal-full-date" class="cal-full-date">December 23 2026</strong>
+          </div>
+
+          <div class="cal-month-nav">
+            <button id="cal-prev-btn" class="cal-nav-btn" type="button" aria-label="Previous month">‹</button>
+            <span id="cal-month-label" class="cal-month-label">December</span>
+            <button id="cal-next-btn" class="cal-nav-btn" type="button" aria-label="Next month">›</button>
+          </div>
+
+          <div class="cal-weekdays" aria-hidden="true">
+            <span>S</span><span>M</span><span>T</span><span>W</span><span>T</span><span>F</span><span>S</span>
+          </div>
+          <div id="cal-days-grid" class="cal-days-grid"></div>
+
+          <div class="cal-info-card">
+            <strong>Today</strong>
+            <span class="cal-muted-italic">No Events</span>
+          </div>
+          <button class="cal-info-card cal-world-btn" type="button" data-decorative="true">
+            Add world clocks…
+          </button>
+        </div>
+      </section>
+
+      <!-- Activities Overview (GNOME / Ubuntu 24.04 style) -->
+      <section
+        id="activities-overview"
+        class="activities-overview"
+        aria-label="Activities overview"
+        hidden
+      >
+        <div class="overview-search-wrap">
+          <svg class="overview-search-icon" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="7" cy="7" r="4.8" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <path d="M10.6 10.6l3.2 3.2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+          <input
+            id="overview-search-input"
+            type="search"
+            placeholder="Type to search"
+            aria-label="Search applications"
+          />
+        </div>
+
+        <div id="overview-search-results" class="overview-search-results" hidden></div>
+
+        <div class="overview-workspaces">
+          <div id="overview-ws-main" class="overview-workspace-card">
+            <div id="overview-windows-grid" class="overview-windows-grid"></div>
+          </div>
+          <div class="overview-workspace-peek" aria-hidden="true"></div>
+        </div>
+      </section>
 
       <!-- Quick Settings Popup (only Dark Style toggle is active) -->
       <section
@@ -191,73 +280,73 @@
             <button
               class="dock-item"
               type="button"
-              title="Firefox (Design icon)"
+              data-tooltip="Firefox"
               aria-label="Firefox"
               data-decorative="true"
             >
-              <img src="assets/icons/firefox.svg" alt="" />
+              <img src="assets/icons/yaru/firefox.svg" alt="" />
             </button>
 
             <button
               class="dock-item"
               type="button"
-              title="Files"
+              data-tooltip="Files"
               aria-label="Files"
               data-app="files"
             >
-              <img src="assets/icons/files.svg" alt="" />
+              <img src="assets/icons/yaru/files.png" alt="" />
             </button>
 
             <button
               class="dock-item"
               type="button"
-              title="App Center (Design icon)"
+              data-tooltip="App Center"
               aria-label="App Center"
               data-decorative="true"
             >
-              <img src="assets/icons/app-center.svg" alt="" />
+              <img src="assets/icons/yaru/app-center.png" alt="" />
             </button>
 
             <button
               class="dock-item"
               type="button"
-              title="Help (Design icon)"
+              data-tooltip="Help"
               aria-label="Help"
               data-decorative="true"
             >
-              <img src="assets/icons/help.svg" alt="" />
+              <img src="assets/icons/yaru/help.png" alt="" />
             </button>
 
             <button
               class="dock-item"
               type="button"
-              title="Terminal"
+              data-tooltip="Terminal"
               aria-label="Terminal"
               data-app="terminal"
             >
-              <img src="assets/icons/terminal.svg" alt="" />
+              <img src="assets/icons/yaru/terminal.png" alt="" />
             </button>
 
             <button
               class="dock-item"
               type="button"
-              title="Settings"
+              data-tooltip="Settings"
               aria-label="Settings"
               data-app="settings"
             >
-              <img src="assets/icons/settings.svg" alt="" />
+              <img src="assets/icons/yaru/settings.png" alt="" />
             </button>
 
             <hr class="dock-separator" aria-hidden="true" />
 
             <button
+              id="dock-trash-btn"
               class="dock-item"
               type="button"
-              title="Trash (Design icon)"
+              data-tooltip="Trash"
               aria-label="Trash"
-              data-decorative="true"
             >
-              <img src="assets/icons/trash.svg" alt="" />
+              <img id="dock-trash-icon" src="assets/icons/yaru/trash.png" alt="" />
             </button>
           </nav>
 
@@ -265,7 +354,7 @@
             id="show-apps-btn"
             class="dock-item dock-show-apps"
             type="button"
-            title="Show Applications"
+            data-tooltip="Show Apps"
             aria-label="Show Applications"
           >
             <img src="assets/icons/ubuntu-logo.svg" alt="" />
@@ -282,7 +371,7 @@
               data-app="files"
               data-path="/home/ubuntu"
             >
-              <img src="assets/icons/home-folder.svg" alt="" />
+              <img src="assets/icons/yaru/home.png" alt="" />
               <span>Home</span>
             </button>
           </div>
@@ -301,15 +390,15 @@
               <h2 class="launcher-heading">Applications</h2>
               <div class="launcher-grid">
                 <button class="launcher-item" type="button" data-launch-app="terminal">
-                  <img src="assets/icons/terminal.svg" alt="" />
+                  <img src="assets/icons/yaru/terminal.png" alt="" />
                   <span>Terminal</span>
                 </button>
                 <button class="launcher-item" type="button" data-launch-app="files">
-                  <img src="assets/icons/files.svg" alt="" />
+                  <img src="assets/icons/yaru/files.png" alt="" />
                   <span>Files</span>
                 </button>
                 <button class="launcher-item" type="button" data-launch-app="settings">
-                  <img src="assets/icons/settings.svg" alt="" />
+                  <img src="assets/icons/yaru/settings.png" alt="" />
                   <span>Settings</span>
                 </button>
               </div>
