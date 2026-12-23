@@ -1052,12 +1052,63 @@ img {
   position: absolute;
   inset: 0;
   padding: 20px 24px 28px;
+  pointer-events: none;
+}
+
+.desktop-user-icons {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: 14px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 10px;
+  max-height: 100%;
   pointer-events: none;
+}
+
+.desktop-home-icon {
+  position: absolute;
+  right: 24px;
+  bottom: 28px;
+}
+
+.desktop-ctx {
+  z-index: 850;
+}
+
+/* Ubuntu-style edge snap preview ghost */
+.window-snap-preview {
+  position: absolute;
+  border-radius: 12px;
+  background-color: rgba(233, 84, 32, 0.22);
+  border: 2px solid rgba(233, 84, 32, 0.85);
+  pointer-events: none;
+  z-index: 95;
+  transition: left 100ms ease, top 100ms ease, width 100ms ease, height 100ms ease;
+}
+
+.window-snap-preview[hidden] {
+  display: none;
+}
+
+.window-snap-preview[data-zone="top"] {
+  left: 6px;
+  top: 6px;
+  width: calc(100% - 12px);
+  height: calc(100% - 12px);
+}
+
+.window-snap-preview[data-zone="left"] {
+  left: 6px;
+  top: 6px;
+  width: calc(50% - 9px);
+  height: calc(100% - 12px);
+}
+
+.window-snap-preview[data-zone="right"] {
+  left: calc(50% + 3px);
+  top: 6px;
+  width: calc(50% - 9px);
+  height: calc(100% - 12px);
 }
 
 .desktop-icon {
@@ -1369,6 +1420,134 @@ img {
 
 .terminal-pane[hidden] {
   display: none;
+}
+
+/* Modal vi/vim editor inside terminal pane */
+.vi-editor {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  outline: none;
+  background-color: #300a24;
+  color: #eeeeec;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.vi-screen {
+  flex: 1;
+  overflow-y: auto;
+  padding-bottom: 6px;
+}
+
+.vi-line {
+  display: flex;
+  white-space: pre;
+  min-height: 1.45em;
+}
+
+.vi-lnum {
+  color: #fce94f;
+  opacity: 0.72;
+  user-select: none;
+  flex-shrink: 0;
+}
+
+.vi-line-text {
+  white-space: pre;
+}
+
+.vi-tilde {
+  color: #729fcf;
+  font-weight: 700;
+}
+
+.vi-cursor-normal {
+  background-color: #eeeeec;
+  color: #300a24;
+}
+
+.vi-cursor-insert {
+  display: inline-block;
+  width: 2px;
+  height: 1.1em;
+  vertical-align: text-bottom;
+  background-color: #eeeeec;
+  margin-right: -2px;
+}
+
+.vi-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 2px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  min-height: 24px;
+  color: #eeeeec;
+}
+
+.vi-err {
+  background-color: #cc0000;
+  color: #ffffff;
+  padding: 0 6px;
+}
+
+/* Inline stdin collector for `cat > file` and interactive C/C++ scanf/cin */
+.term-stdin-box {
+  margin: 6px 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.term-stdin-tip {
+  font-size: 12px;
+  color: rgba(238, 238, 236, 0.72);
+  margin-bottom: 6px;
+}
+
+.term-stdin-input {
+  width: 100%;
+  min-height: 54px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background-color: #210618;
+  color: #eeeeec;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  resize: vertical;
+  outline: none;
+}
+
+.term-stdin-input:focus {
+  border-color: var(--accent-orange);
+}
+
+.term-stdin-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.term-stdin-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.12);
+  color: #eeeeec;
+  font-family: var(--font-ui);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.term-stdin-btn.primary {
+  background-color: var(--accent-orange);
+  color: #ffffff;
 }
 
 .terminal-output {

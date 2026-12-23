@@ -6,7 +6,9 @@ const rootElement = document.documentElement;
 const clockElement = document.getElementById("top-bar-clock");
 const workspaceElement = document.getElementById("workspace");
 const windowLayer = document.getElementById("window-layer");
-const desktopIcons = document.querySelectorAll(".desktop-icon");
+const desktopIconsContainer = document.getElementById("desktop-icons");
+const desktopUserIcons = document.getElementById("desktop-user-icons");
+const desktopCtxMenu = document.getElementById("desktop-context-menu");
 const dockAppButtons = document.querySelectorAll(".dock-item[data-app]");
 
 const systemMenuBtn = document.getElementById("system-menu-btn");
@@ -129,6 +131,7 @@ function closeAllOverlays() {
   setCalendarOpen(false);
   setActivitiesOpen(false);
   setLauncherOpen(false);
+  if (desktopCtxMenu) desktopCtxMenu.hidden = true;
 }
 
 // Calendar state & renderer (matching Ubuntu 24.04 Date/Notifications popover)
@@ -465,8 +468,146 @@ function setupDesktopApps() {
     });
   }
 
-  fs.onChange(updateTrashDockIcon);
-  updateTrashDockIcon();
+function getDesktopIconSrc(node) {
+  if (node.type === "dir") return "assets/icons/yaru/folder.png";
+  const name = node.name.toLowerCase();
+  if (typeof node.content === "string" && node.content.startsWith("#!ubuntu-web-bin\n")) {
+    return "assets/icons/yaru/file-exec.png";
+  }
+  if (name.endsWith(".c") || name.endsWith(".h")) return "assets/icons/yaru/file-c.png";
+  if (name.endsWith(".cpp") || name.endsWith(".cc") || name.endsWith(".hpp")) {
+    return "assets/icons/yaru/file-cpp.png";
+  }
+  if (name.endsWith(".sh") || ((node.mode ?? 0o644) & 0o111) !== 0) {
+    return "assets/icons/yaru/file-sh.png";
+  }
+  return "assets/icons/yaru/file-text.png";
+}
+
+function clearDesktopSelection() {
+  desktopIconsContainer.querySelectorAll(".desktop-icon").forEach((el) => {
+    el.classList.remove("selected");
+  });
+}
+
+function bindDesktopIconEvents(btn, node) {
+  btn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (desktopCtxMenu) desktopCtxMenu.hidden = true;
+    clearDesktopSelection();
+    btn.classList.add("selected");
+  });
+
+  btn.addEventListener("dblclick", (event) => {
+    event.stopPropagation();
+    if (!node) {
+      if (windowManager) windowManager.openApp("files");
+      return;
+    }
+    if (node.type === "dir") {
+      if (windowManager) windowManager.openApp("files");
+      if (filesController) filesController.navigateTo(node.path);
+    } else if (typeof node.content === "string" && node.content.startsWith("#!ubuntu-web-bin\n")) {
+      if (windowManager) windowManager.openApp("terminal");
+    } else {
+      openFileInEditor(node.path);
+    }
+  });
+}
+
+function renderDesktopUserIcons() {
+  if (!desktopUserIcons) return;
+  desktopUserIcons.textContent = "";
+  const desktopDir = `${fs.HOME_PATH}/Desktop`;
+  if (!fs.exists(desktopDir, "/")) return;
+
+  const items = fs.listDir(desktopDir, "/").filter((n) => !n.name.startsWith("."));
+  items.forEach((node) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "desktop-icon";
+    btn.dataset.path = node.path;
+
+    const img = document.createElement("img");
+    img.src = getDesktopIconSrc(node);
+    img.alt = "";
+
+    const label = document.createElement("span");
+    label.textContent = node.name;
+
+    btn.append(img, label);
+    bindDesktopIconEvents(btn, node);
+    desktopUserIcons.appendChild(btn);
+  });
+}
+
+function showDesktopContextMenu(clientX, clientY) {
+  if (!desktopCtxMenu) return;
+  const items = [
+    {
+      label: "New Folder…",
+      action: async () => {
+        const name = window.prompt("New folder name:", "New Folder");
+        if (!name || !name.trim()) return;
+        try {
+          await fs.mkdir(`${fs.HOME_PATH}/Desktop/${name.trim()}`, { cwd: "/" });
+        } catch (err) {
+          window.alert(err.message);
+        }
+      },
+    },
+    {
+      label: "New Document…",
+      action: async () => {
+        const name = window.prompt("New file name:", "notes.txt");
+        if (!name || !name.trim()) return;
+        const target = `${fs.HOME_PATH}/Desktop/${name.trim()}`;
+        try {
+          await fs.writeFile(target, "", "/");
+          openFileInEditor(target);
+        } catch (err) {
+          window.alert(err.message);
+        }
+      },
+    },
+    "sep",
+    {
+      label: "Open in Terminal",
+      action: () => windowManager && windowManager.openApp("terminal"),
+    },
+    {
+      label: "Settings",
+      action: () => windowManager && windowManager.openApp("settings"),
+    },
+  ];
+
+  desktopCtxMenu.textContent = "";
+  items.forEach((item) => {
+    if (item === "sep") {
+      const hr = document.createElement("hr");
+      hr.className = "fm-ctx-sep";
+      desktopCtxMenu.appendChild(hr);
+      return;
+    }
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "fm-ctx-item";
+    btn.textContent = item.label;
+    btn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      desktopCtxMenu.hidden = true;
+      item.action();
+    });
+    desktopCtxMenu.appendChild(btn);
+  });
+
+  const wsRect = workspaceElement.getBoundingClientRect();
+  desktopCtxMenu.hidden = false;
+  const x = Math.min(Math.max(4, clientX - wsRect.left), Math.max(4, wsRect.width - 196));
+  const y = Math.min(Math.max(4, clientY - wsRect.top), Math.max(4, wsRect.height - 160));
+  desktopCtxMenu.style.left = `${x}px`;
+  desktopCtxMenu.style.top = `${y}px`;
+}
 
   showAppsBtn.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -488,22 +629,26 @@ function setupDesktopApps() {
     });
   });
 
-  desktopIcons.forEach((icon) => {
-    icon.addEventListener("click", (event) => {
-      event.stopPropagation();
-      desktopIcons.forEach((other) => other.classList.remove("selected"));
-      icon.classList.add("selected");
-    });
+  const homeBtn = document.querySelector(".desktop-home-icon");
+  if (homeBtn) bindDesktopIconEvents(homeBtn, null);
 
-    icon.addEventListener("dblclick", (event) => {
-      event.stopPropagation();
-      const appId = icon.dataset.app;
-      if (appId) wm.openApp(appId);
-    });
+  fs.onChange(() => {
+    updateTrashDockIcon();
+    renderDesktopUserIcons();
   });
+  updateTrashDockIcon();
+  renderDesktopUserIcons();
 
   workspaceElement.addEventListener("click", () => {
-    desktopIcons.forEach((icon) => icon.classList.remove("selected"));
+    clearDesktopSelection();
+    if (desktopCtxMenu) desktopCtxMenu.hidden = true;
+  });
+
+  workspaceElement.addEventListener("contextmenu", (event) => {
+    if (event.target.closest(".window")) return;
+    event.preventDefault();
+    closeAllOverlays();
+    showDesktopContextMenu(event.clientX, event.clientY);
   });
 
   document.addEventListener("click", () => {

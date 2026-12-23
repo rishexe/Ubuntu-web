@@ -37,6 +37,37 @@
     let focusedAppId = null;
     let cascadeCount = 0;
 
+    // Translucent Ubuntu-style window snap preview overlay
+    const snapPreview = document.createElement("div");
+    snapPreview.className = "window-snap-preview";
+    snapPreview.hidden = true;
+    windowLayer.appendChild(snapPreview);
+
+    function showSnapPreview(zone) {
+      if (!zone) {
+        snapPreview.hidden = true;
+        return;
+      }
+      snapPreview.dataset.zone = zone;
+      snapPreview.hidden = false;
+    }
+
+    function applySnapZone(win, zone) {
+      const ws = getWorkspaceSize();
+      if (zone === "top") {
+        if (!win.maximized) toggleMaximize(win.appId);
+        return;
+      }
+      if (win.maximized) toggleMaximize(win.appId);
+      win.restoreBounds = readBounds(win.element);
+      const halfW = Math.floor(ws.width / 2);
+      if (zone === "left") {
+        applyBounds(win.element, { left: 0, top: 0, width: halfW, height: ws.height });
+      } else if (zone === "right") {
+        applyBounds(win.element, { left: halfW, top: 0, width: ws.width - halfW, height: ws.height });
+      }
+    }
+
     function notifyState(appId) {
       if (!onStateChange) return;
       const win = openWindows.get(appId);
@@ -230,6 +261,7 @@
         let offsetX = startX - wsRect.left - startBounds.left;
         let offsetY = startY - wsRect.top - startBounds.top;
         let unmaximizedDuringDrag = false;
+        let activeSnapZone = null;
 
         titleBar.setPointerCapture(event.pointerId);
         win.element.classList.add("dragging");
@@ -260,6 +292,15 @@
 
           win.element.style.left = `${Math.round(nextLeft)}px`;
           win.element.style.top = `${Math.round(nextTop)}px`;
+
+          // Detect Ubuntu-style edge snap zone (top = maximize, left/right = half)
+          const relX = moveEvent.clientX - wsRect.left;
+          const relY = moveEvent.clientY - wsRect.top;
+          if (relY <= 10) activeSnapZone = "top";
+          else if (relX <= 12) activeSnapZone = "left";
+          else if (relX >= ws.width - 12) activeSnapZone = "right";
+          else activeSnapZone = null;
+          showSnapPreview(activeSnapZone);
         }
 
         function onPointerUp(upEvent) {
@@ -267,6 +308,11 @@
             titleBar.releasePointerCapture(upEvent.pointerId);
           }
           win.element.classList.remove("dragging");
+          showSnapPreview(null);
+          if (activeSnapZone) {
+            applySnapZone(win, activeSnapZone);
+            activeSnapZone = null;
+          }
           titleBar.removeEventListener("pointermove", onPointerMove);
           titleBar.removeEventListener("pointerup", onPointerUp);
           titleBar.removeEventListener("pointercancel", onPointerUp);

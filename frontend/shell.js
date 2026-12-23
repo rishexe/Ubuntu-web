@@ -1163,6 +1163,8 @@
     bash: "bash <script.sh> [args...] — Run basic Bash script (if/for/while/vars).",
     gcc: "gcc [flags] <file.c> [-o out] — Compile C via Godbolt GCC 14.2 API (creates ./a.out or -o file).",
     "g++": "g++ [flags] <file.cpp> [-o out] — Compile C++ via Godbolt GCC 14.2 API (creates ./a.out or -o file).",
+    vi: "vi [file] — Interactive terminal modal editor (i/a/o, Esc, dd/yy/p/u, :w, :q, :wq, :q!, :set nu).",
+    vim: "vim [file] — Alias for vi modal terminal editor.",
     clear: "clear — Clear terminal screen (or press Ctrl+L).",
     man: "man <command> — Show concise help for a command.",
     help: "help [command] — List available commands.",
@@ -1350,6 +1352,17 @@
             const meta = window.UbuntuCompiler.decodeBinary(content);
             if (!meta || !meta.source) {
               return errOut(`bash: ${cmd}: corrupted compiled binary`, 126);
+            }
+            const needsInput = /\b(scanf|sscanf|fscanf|fgets|getchar|gets|getline|std::cin|cin\s*>>)\b/.test(meta.source);
+            if (needsInput && !stdin && !localVars.__FROM_STDIN_COLLECT) {
+              return out("", 0, {
+                stdinCollect: {
+                  kind: "exec",
+                  label: cmd,
+                  meta,
+                  args,
+                },
+              });
             }
             const res = await window.UbuntuCompiler.compileAndExecute({
               language: meta.language || "c",
@@ -2770,6 +2783,37 @@
             return await runScript(scriptText, args.slice(1), tempVars, depth + 1);
           }
 
+          case "vi":
+          case "vim": {
+            const target = args.find((a) => !a.startsWith("-")) || "";
+            if (!target) {
+              return out("", 0, {
+                viOpen: { path: null, displayName: "[No Name]", content: "", isNew: true },
+              });
+            }
+            const abs = fs.path.normalize(target, cwd);
+            if (fs.exists(abs, "/")) {
+              const node = fs.stat(abs, "/");
+              if (node.type === "dir") {
+                return errOut(`${cmd}: ${target}: Is a directory`, 1);
+              }
+              if (((node.mode ?? 0o644) & 0o400) === 0) {
+                return errOut(`${cmd}: ${target}: Permission denied`, 1);
+              }
+              return out("", 0, {
+                viOpen: {
+                  path: abs,
+                  displayName: target,
+                  content: fs.readFile(abs, "/"),
+                  isNew: false,
+                },
+              });
+            }
+            return out("", 0, {
+              viOpen: { path: abs, displayName: target, content: "", isNew: true },
+            });
+          }
+
           case "gcc":
           case "g++":
           case "cc":
@@ -2868,6 +2912,53 @@
     }
 
     /**
+     * Expands unquoted/double-quoted `$(command)` substitutions cleanly (depth-limited, no eval).
+     */
+    async function expandCommandSubstitutions(rawLine, localVars, depth) {
+      if (!rawLine.includes("$(") || depth > 4) return rawLine;
+      let result = "";
+      let i = 0;
+      let inSingle = false;
+
+      while (i < rawLine.length) {
+        const ch = rawLine[i];
+        if (ch === "'" && (i === 0 || rawLine[i - 1] !== "\\")) {
+          inSingle = !inSingle;
+          result += ch;
+          i += 1;
+          continue;
+        }
+        // Leave arithmetic `$((...))` untouched
+        if (!inSingle && rawLine.slice(i, i + 3) === "$((") {
+          result += "$((";
+          i += 3;
+          continue;
+        }
+        if (!inSingle && rawLine.slice(i, i + 2) === "$(") {
+          let pDepth = 1;
+          let j = i + 2;
+          while (j < rawLine.length && pDepth > 0) {
+            if (rawLine[j] === "(") pDepth += 1;
+            else if (rawLine[j] === ")") pDepth -= 1;
+            j += 1;
+          }
+          if (pDepth === 0) {
+            const inner = rawLine.slice(i + 2, j - 1);
+            const savedExit = lastExitCode;
+            const subRes = await executeLine(inner, localVars, depth + 1);
+            lastExitCode = savedExit;
+            result += (subRes.stdout || "").replace(/\n+$/, "");
+            i = j;
+            continue;
+          }
+        }
+        result += ch;
+        i += 1;
+      }
+      return result;
+    }
+
+    /**
      * Executes a parsed command list (pipes, redirections, chaining).
      */
     async function executeLine(line, localVars = {}, depth = 0) {
@@ -2875,9 +2966,11 @@
         return { stdout: "", stderr: "", exitCode: lastExitCode };
       }
 
+      const expandedLine = await expandCommandSubstitutions(line, localVars, depth);
+
       let lists;
       try {
-        lists = parse(lex(line));
+        lists = parse(lex(expandedLine));
       } catch (err) {
         lastExitCode = 2;
         return { stdout: "", stderr: `${err.message}\n`, exitCode: 2 };
@@ -2887,6 +2980,8 @@
       let combinedStderr = "";
       let clearRequested = false;
       let lastRichLines = null;
+      let viOpenReq = null;
+      let stdinCollectReq = null;
 
       for (const entry of lists) {
         if (entry.op === "&&" && lastExitCode !== 0) continue;
@@ -2971,8 +3066,37 @@
             continue;
           }
 
+          // Interactive `cat > file` / `cat >> file` when run at top-level with no pipe/heredoc
+          if (
+            depth === 0 &&
+            entry.pipeline.length === 1 &&
+            expandedArgs[0] === "cat" &&
+            expandedArgs.length === 1 &&
+            !cmdStdin &&
+            !cmdSpec.redirects.some((r) => r.type === "<" || r.type === "<<") &&
+            outRedirect &&
+            outRedirect.target !== "/dev/null"
+          ) {
+            return {
+              stdout: "",
+              stderr: "",
+              exitCode: 0,
+              stdinCollect: {
+                kind: "file",
+                mode: outRedirect.type,
+                path: fs.path.normalize(outRedirect.target, cwd),
+                label: outRedirect.target,
+              },
+            };
+          }
+
           const res = await executeCommand(expandedArgs, cmdStdin, localVars, depth);
           if (res.clear) clearRequested = true;
+          if (res.viOpen) viOpenReq = res.viOpen;
+          if (res.stdinCollect && depth === 0 && entry.pipeline.length === 1) {
+            stdinCollectReq = res.stdinCollect;
+            break;
+          }
 
           let stepStdout = res.stdout || "";
           let stepStderr = res.stderr || "";
@@ -3035,6 +3159,8 @@
         stderr: combinedStderr,
         exitCode: lastExitCode,
         clear: clearRequested,
+        viOpen: viOpenReq,
+        stdinCollect: stdinCollectReq,
         richLines: combinedStdout && lists.length === 1 ? lastRichLines : null,
       };
     }

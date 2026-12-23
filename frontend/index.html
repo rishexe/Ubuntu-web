@@ -362,10 +362,11 @@
         </aside>
 
         <main id="workspace" aria-label="Desktop workspace">
-          <!-- Desktop icons -->
+          <!-- Desktop icons (Home pinned bottom-right + live ~/Desktop/ items) -->
           <div id="desktop-icons" aria-label="Desktop shortcuts">
+            <div id="desktop-user-icons" class="desktop-user-icons"></div>
             <button
-              class="desktop-icon"
+              class="desktop-icon desktop-home-icon"
               type="button"
               aria-label="Home folder"
               data-app="files"
@@ -375,6 +376,9 @@
               <span>Home</span>
             </button>
           </div>
+
+          <!-- Desktop right-click context menu -->
+          <div id="desktop-context-menu" class="fm-context-menu desktop-ctx" hidden></div>
 
           <!-- Application windows mount here starting in Milestone 2 -->
           <div id="window-layer" aria-label="Application windows"></div>
